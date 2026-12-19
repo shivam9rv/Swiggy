@@ -46,3 +46,14 @@ def test_delivered_cod_payment_status_matches(client, customer_token, restaurant
     assert customer_order["payment_status"] == "paid"
     assert admin_order["payment_status"] == "paid"
     assert payments[0]["status"] == "paid"
+    finance = client.get("/api/v1/admin/finance", headers=auth(admin_token)).json()
+    restaurant_finance = client.get("/api/v1/restaurant/finance", headers=auth(restaurant_token)).json()
+    partner_earnings = client.get("/api/v1/delivery/earnings", headers=auth(partner_token)).json()
+    assert finance["settlements"]
+    assert finance["payouts"]
+    assert restaurant_finance["settlements"]
+    assert partner_earnings["payouts"]
+    assert finance["settlements"][0]["net_payout"] == restaurant_finance["settlements"][0]["net_payout"]
+    assert finance["payouts"][0]["amount"] == partner_earnings["payouts"][0]["amount"]
+    cancel = client.post(f"/api/v1/admin/orders/{order['id']}/cancel?reason=Admin", headers=auth(admin_token))
+    assert cancel.status_code == 400

@@ -30,6 +30,7 @@ from app.models import (
     User,
 )
 from app.services.helpers import assign_role, money, utcnow
+from app.services.metrics import ensure_finance_records
 from app.services.orders import offer_delivery, transition
 from app.services.notify import notify_user
 
@@ -374,6 +375,7 @@ def ready(order_id: UUID, user: User = Depends(owner_only), db: Session = Depend
 @router.get("/finance")
 def finance(user: User = Depends(owner_only), db: Session = Depends(get_db)):
     restaurant = get_owned_restaurant(db, user)
+    ensure_finance_records(db)
     completed = db.query(Order).filter(Order.restaurant_id == restaurant.id, Order.status == "delivered").all()
     sales = sum((o.subtotal for o in completed), Decimal("0.00"))
     commission_pct = restaurant.commission_percent or Decimal("18.00")

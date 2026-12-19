@@ -13,6 +13,7 @@ from app.core.config import settings
 from app.db.session import get_db
 from app.models import DeliveryAssignment, DeliveryPartner, DeliveryPartnerDocument, DeliveryPartnerPayout, DeliveryTracking, Order, User
 from app.services.helpers import assign_role, money
+from app.services.metrics import ensure_finance_records
 from app.services.notify import notify_user, publish_event
 from app.services.orders import transition
 
@@ -235,6 +236,7 @@ def deliver(assignment_id: UUID, user: User = Depends(partner_only), db: Session
             payment.status = "paid"
     notify_user(db, order.customer_id, "Delivered", f"Order {order.order_number} was delivered")
     db.commit()
+    ensure_finance_records(db)
     return {"status": order.status}
 
 
@@ -275,6 +277,7 @@ def update_location(payload: LocationIn, user: User = Depends(partner_only), db:
 @router.get("/earnings")
 def earnings(user: User = Depends(partner_only), db: Session = Depends(get_db)):
     partner = get_partner(db, user)
+    ensure_finance_records(db)
     assignments = db.query(DeliveryAssignment).filter(DeliveryAssignment.partner_id == partner.id).all()
     payouts = db.query(DeliveryPartnerPayout).filter(DeliveryPartnerPayout.partner_id == partner.id).all()
     return {

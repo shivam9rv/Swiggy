@@ -1,6 +1,5 @@
 import csv
 import io
-from datetime import datetime, timezone
 from decimal import Decimal
 from uuid import UUID
 
@@ -36,8 +35,8 @@ from app.models import (
     User,
     UserRole,
 )
-from app.services.helpers import audit, money
-from app.services.metrics import platform_snapshot, reconcile_cod_payments
+from app.services.helpers import audit
+from app.services.metrics import ensure_finance_records, pay_pending_payouts, pay_pending_settlements, platform_snapshot, reconcile_cod_payments
 from app.services.payments import refund_payment
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -216,8 +215,18 @@ def all_orders(status: str | None = None, q: str | None = None, user: User = Dep
 @router.get("/orders/{order_id}/payments")
 def order_payments(order_id: UUID, user: User = Depends(staff), db: Session = Depends(get_db)):
     reconcile_cod_payments(db)
+    order = db.get(Order, order_id)
     rows = db.query(Payment).filter(Payment.order_id == order_id).all()
-    return [{"id": str(p.id), "status": p.status, "provider": p.provider, "amount": str(p.amount), "method": p.method} for p in rows]
+    return [
+        {
+            "id": str(p.id),
+            "status": "paid" if order and order.status == "delivered" and order.payment_method == "cod" and p.status == "cod_pending" else p.status,
+            "provider": p.provider,
+            "amount": str(p.amount),
+            "method": p.method,
+        }
+        for p in rows
+    ]
 
 
 @router.post("/orders/{order_id}/refund")
@@ -235,8 +244,10 @@ def admin_refund(order_id: UUID, reason: str = "Admin refund", user: User = Depe
 @router.get("/finance")
 def finance(user: User = Depends(admin_only), db: Session = Depends(get_db)):
     reconcile_cod_payments(db)
+    ensure_finance_records(db)
     orders = db.query(Order).filter(Order.status == "delivered").all()
     snap = platform_snapshot(db)
+    partners = {p.id: p for p in db.query(DeliveryPartner).options(joinedload(DeliveryPartner.user)).all()}
     return {
         "platform_revenue": snap["platform_revenue"],
         "gmv": snap["gmv"],
@@ -260,6 +271,7 @@ def finance(user: User = Depends(admin_only), db: Session = Depends(get_db)):
             {
                 "id": str(p.id),
                 "partner_id": str(p.partner_id),
+                "partner_name": partners[p.partner_id].user.full_name if p.partner_id in partners and partners[p.partner_id].user else None,
                 "status": p.status,
                 "amount": str(p.amount),
             }
@@ -276,31 +288,8 @@ def finance(user: User = Depends(admin_only), db: Session = Depends(get_db)):
 
 @router.post("/settlements/run")
 def run_settlements(user: User = Depends(admin_only), db: Session = Depends(get_db)):
-    now = datetime.now(timezone.utc)
-    created = 0
-    for restaurant in db.query(RestaurantProfile).all():
-        orders = db.query(Order).filter(Order.restaurant_id == restaurant.id, Order.status == "delivered").all()
-        if not orders:
-            continue
-        gross = sum((o.subtotal for o in orders), Decimal("0.00"))
-        pct = restaurant.commission_percent or Decimal("18.00")
-        commission = money(gross * pct / Decimal("100"))
-        tax = sum((o.tax_amount for o in orders), Decimal("0.00"))
-        db.add(
-            RestaurantSettlement(
-                restaurant_id=restaurant.id,
-                period_start=now,
-                period_end=now,
-                gross_sales=money(gross),
-                commission_amount=commission,
-                tax_amount=money(tax),
-                net_payout=money(gross - commission),
-                status="pending",
-            )
-        )
-        created += 1
-    db.commit()
-    return {"created": created}
+    paid = pay_pending_settlements(db)
+    return {"created": paid, "paid": paid}
 
 
 @router.post("/coupons")
@@ -574,23 +563,8 @@ def verify_partner_document(doc_id: UUID, approved: bool = True, user: User = De
 
 @router.post("/payouts/run")
 def run_payouts(user: User = Depends(admin_only), db: Session = Depends(get_db)):
-    from app.models import DeliveryAssignment
-
-    created = 0
-    now = datetime.now(timezone.utc)
-    for partner in db.query(DeliveryPartner).all():
-        assignments = (
-            db.query(DeliveryAssignment)
-            .filter(DeliveryAssignment.partner_id == partner.id, DeliveryAssignment.status == "delivered")
-            .all()
-        )
-        amount = sum((a.earnings_amount + a.incentive_amount + a.tip_amount - a.penalty_amount for a in assignments), Decimal("0.00"))
-        if amount <= 0:
-            continue
-        db.add(DeliveryPartnerPayout(partner_id=partner.id, amount=money(amount), status="pending", period_start=now, period_end=now))
-        created += 1
-    db.commit()
-    return {"created": created}
+    paid = pay_pending_payouts(db)
+    return {"created": paid, "paid": paid}
 
 
 @router.post("/food/{item_id}/feature")

@@ -24,7 +24,7 @@ type Finance = {
   platform_fees: string;
   tax: string;
   settlements: { id: string; restaurant_name?: string; status: string; net_payout: string; gross_sales?: string }[];
-  payouts: { id: string; status: string; amount: string }[];
+  payouts: { id: string; status: string; amount: string; partner_name?: string }[];
   refunds: { id: string; status: string; amount: string; reason?: string }[];
   reconciliation?: { delivered_orders: number; paid_payments: number; pending_refunds: number };
 };
@@ -233,23 +233,30 @@ export default function AdminDashboard() {
               </Button>
             </div>
             <h3 className="font-medium">Restaurant settlements</h3>
-            {finance.data?.settlements.map((s) => (
-              <p key={s.id}>
-                {s.restaurant_name} · {s.status} · net ₹{s.net_payout}
-              </p>
-            ))}
+            {finance.data?.settlements.length
+              ? finance.data.settlements.map((s) => (
+                  <p key={s.id}>
+                    {s.restaurant_name} · {s.status} · net ₹{s.net_payout}
+                  </p>
+                ))
+              : <p>No restaurant settlements yet.</p>}
             <h3 className="font-medium">Partner payouts</h3>
-            {finance.data?.payouts.map((p) => (
-              <p key={p.id}>
-                {p.status} · ₹{p.amount}
-              </p>
-            ))}
+            {finance.data?.payouts.length
+              ? finance.data.payouts.map((p) => (
+                  <p key={p.id}>
+                    {p.partner_name ? `${p.partner_name} · ` : ""}
+                    {p.status} · ₹{p.amount}
+                  </p>
+                ))
+              : <p>No partner payouts yet.</p>}
             <h3 className="font-medium">Refunds</h3>
-            {finance.data?.refunds.map((r) => (
-              <p key={r.id}>
-                {r.status} · ₹{r.amount} · {r.reason}
-              </p>
-            ))}
+            {finance.data?.refunds.length
+              ? finance.data.refunds.map((r) => (
+                  <p key={r.id}>
+                    {r.status} · ₹{r.amount} · {r.reason}
+                  </p>
+                ))
+              : <p>No refunds yet.</p>}
           </CardContent>
         </Card>
       ) : null}
@@ -522,8 +529,16 @@ function PartnerAdminRow({ partner, isAdmin, onChanged }: { partner: Partner; is
   );
 }
 
+const CANCELLABLE = new Set(["placed", "payment_confirmed", "restaurant_notified", "accepted", "preparing", "ready_for_pickup", "partner_assigned", "partner_at_restaurant"]);
+
+function paymentLabel(method: string, status: string) {
+  return `${method.replaceAll("_", " ").toUpperCase()} · ${status.replaceAll("_", " ")}`;
+}
+
 function OrderAdminRow({ order, isAdmin, onChanged }: { order: Order; isAdmin: boolean; onChanged: () => void }) {
   const payments = useQuery({ queryKey: ["opay", order.id], queryFn: () => api<{ status: string; method: string; amount: string; provider: string }[]>(`/admin/orders/${order.id}/payments`) });
+  const canCancel = CANCELLABLE.has(order.status);
+  const canRefund = isAdmin && order.payment_status === "paid";
   return (
     <div className="space-y-1 rounded border p-3 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -531,11 +546,13 @@ function OrderAdminRow({ order, isAdmin, onChanged }: { order: Order; isAdmin: b
           {order.order_number} · {order.restaurant_name} · {order.status} · {order.payment_status} · ₹{order.total_amount}
         </span>
         <div className="flex gap-2">
-          <Button size="sm" variant="outline" onClick={() => api(`/admin/orders/${order.id}/cancel?reason=Admin`, { method: "POST" }).then(onChanged).catch((e) => toast.error(e.message))}>
-            Cancel
-          </Button>
-          {isAdmin ? (
-            <Button size="sm" variant="outline" onClick={() => api(`/admin/orders/${order.id}/refund?reason=Admin`, { method: "POST" }).then(() => toast.success("Refund attempted")).catch((e) => toast.error(e.message))}>
+          {canCancel ? (
+            <Button size="sm" variant="outline" onClick={() => api(`/admin/orders/${order.id}/cancel?reason=Admin`, { method: "POST" }).then(onChanged).catch((e) => toast.error(e.message))}>
+              Cancel
+            </Button>
+          ) : null}
+          {canRefund ? (
+            <Button size="sm" variant="outline" onClick={() => api(`/admin/orders/${order.id}/refund?reason=Admin`, { method: "POST" }).then(() => toast.success("Refund recorded")).catch((e) => toast.error(e.message))}>
               Refund
             </Button>
           ) : null}
@@ -543,7 +560,7 @@ function OrderAdminRow({ order, isAdmin, onChanged }: { order: Order; isAdmin: b
       </div>
       {payments.data?.map((p, i) => (
         <p key={i}>
-          Payment {p.provider} · {p.method} · {p.status} · ₹{p.amount}
+          Payment {paymentLabel(p.method, p.status)} · ₹{p.amount}
         </p>
       ))}
     </div>
