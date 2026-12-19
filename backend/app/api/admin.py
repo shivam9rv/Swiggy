@@ -37,6 +37,7 @@ from app.models import (
     UserRole,
 )
 from app.services.helpers import audit, money
+from app.services.metrics import platform_snapshot, reconcile_cod_payments
 from app.services.payments import refund_payment
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -84,18 +85,17 @@ class CommissionIn(BaseModel):
 
 @router.get("/overview")
 def overview(user: User = Depends(staff), db: Session = Depends(get_db)):
+    reconcile_cod_payments(db)
     orders = db.query(Order).all()
-    paid = [o for o in orders if o.payment_status in {"paid", "cod_pending"} or o.status == "delivered"]
-    gmv = sum((o.total_amount for o in paid), Decimal("0.00"))
-    commissions = sum((o.subtotal * Decimal("0.18") for o in orders if o.status == "delivered"), Decimal("0.00"))
+    snap = platform_snapshot(db)
     return {
         "total_customers": db.query(CustomerProfile).count(),
         "total_restaurants": db.query(RestaurantProfile).count(),
         "total_delivery_partners": db.query(DeliveryPartner).count(),
         "total_orders": len(orders),
-        "total_revenue": str(money(sum((o.platform_fee + o.delivery_fee for o in orders if o.status == "delivered"), Decimal("0.00")))),
-        "gmv": str(money(gmv)),
-        "platform_commissions": str(money(commissions)),
+        "total_revenue": snap["platform_revenue"],
+        "gmv": snap["gmv"],
+        "platform_commissions": snap["restaurant_commissions"],
         "pending_orders": len([o for o in orders if o.status not in {"delivered", "cancelled", "rejected", "payment_failed"}]),
         "cancelled_orders": len([o for o in orders if o.status in {"cancelled", "rejected"}]),
         "refund_requests": db.query(Refund).filter(Refund.status == "pending").count(),
@@ -204,6 +204,7 @@ def suspend_partner(partner_id: UUID, user: User = Depends(admin_only), db: Sess
 
 @router.get("/orders")
 def all_orders(status: str | None = None, q: str | None = None, user: User = Depends(staff), db: Session = Depends(get_db)):
+    reconcile_cod_payments(db)
     query = db.query(Order).options(joinedload(Order.items), joinedload(Order.status_history), joinedload(Order.restaurant), joinedload(Order.address))
     if status:
         query = query.filter(Order.status == status)
@@ -214,6 +215,7 @@ def all_orders(status: str | None = None, q: str | None = None, user: User = Dep
 
 @router.get("/orders/{order_id}/payments")
 def order_payments(order_id: UUID, user: User = Depends(staff), db: Session = Depends(get_db)):
+    reconcile_cod_payments(db)
     rows = db.query(Payment).filter(Payment.order_id == order_id).all()
     return [{"id": str(p.id), "status": p.status, "provider": p.provider, "amount": str(p.amount), "method": p.method} for p in rows]
 
@@ -232,13 +234,16 @@ def admin_refund(order_id: UUID, reason: str = "Admin refund", user: User = Depe
 
 @router.get("/finance")
 def finance(user: User = Depends(admin_only), db: Session = Depends(get_db)):
+    reconcile_cod_payments(db)
     orders = db.query(Order).filter(Order.status == "delivered").all()
+    snap = platform_snapshot(db)
     return {
-        "platform_revenue": str(money(sum((o.platform_fee for o in orders), Decimal("0.00")))),
-        "restaurant_commissions": str(money(sum((o.subtotal * Decimal("0.18") for o in orders), Decimal("0.00")))),
-        "delivery_charges": str(money(sum((o.delivery_fee for o in orders), Decimal("0.00")))),
-        "platform_fees": str(money(sum((o.platform_fee for o in orders), Decimal("0.00")))),
-        "tax": str(money(sum((o.tax_amount for o in orders), Decimal("0.00")))),
+        "platform_revenue": snap["platform_revenue"],
+        "gmv": snap["gmv"],
+        "restaurant_commissions": snap["restaurant_commissions"],
+        "delivery_charges": snap["delivery_charges"],
+        "platform_fees": snap["platform_fees"],
+        "tax": snap["tax"],
         "settlements": [
             {
                 "id": str(s.id),
@@ -416,44 +421,108 @@ def reply_ticket(ticket_id: UUID, body: str, user: User = Depends(staff), db: Se
     return {"sent": True}
 
 
-@router.get("/reports/orders.csv")
-def orders_csv(user: User = Depends(admin_only), db: Session = Depends(get_db)):
+REPORT_TYPES = ("revenue", "orders", "customers", "restaurants", "delivery", "payments", "refunds")
+
+
+def _report_table(kind: str, db: Session) -> tuple[list[str], list[list[str]]]:
+    reconcile_cod_payments(db)
+    snap = platform_snapshot(db)
+    if kind == "revenue":
+        return (
+            ["metric", "amount"],
+            [
+                ["platform_revenue", snap["platform_revenue"]],
+                ["gmv", snap["gmv"]],
+                ["restaurant_commissions", snap["restaurant_commissions"]],
+                ["platform_fees", snap["platform_fees"]],
+                ["delivery_charges", snap["delivery_charges"]],
+                ["tax", snap["tax"]],
+                ["delivered_orders", snap["delivered_orders"]],
+            ],
+        )
+    if kind == "orders":
+        return (
+            ["order_number", "status", "payment_status", "total"],
+            [[o.order_number, o.status, o.payment_status, str(o.total_amount)] for o in db.query(Order).order_by(Order.created_at.desc()).all()],
+        )
+    if kind == "customers":
+        rows = db.query(User).join(CustomerProfile, CustomerProfile.user_id == User.id).all()
+        return (["name", "email", "phone", "suspended"], [[u.full_name, u.email or "", u.phone or "", str(u.is_suspended)] for u in rows])
+    if kind == "restaurants":
+        rows = db.query(RestaurantProfile).all()
+        return (
+            ["name", "status", "rating", "orders"],
+            [[r.name, r.verification_status, str(r.avg_rating), str(db.query(Order).filter(Order.restaurant_id == r.id).count())] for r in rows],
+        )
+    if kind == "delivery":
+        rows = db.query(DeliveryPartner).options(joinedload(DeliveryPartner.user)).all()
+        return (
+            ["name", "status", "online", "vehicle"],
+            [[p.user.full_name if p.user else "", p.approval_status, str(p.is_online), p.vehicle_number or ""] for p in rows],
+        )
+    if kind == "payments":
+        rows = db.query(Payment).all()
+        return (["id", "order_id", "method", "status", "amount"], [[str(p.id), str(p.order_id), p.method, p.status, str(p.amount)] for p in rows])
+    if kind == "refunds":
+        rows = db.query(Refund).all()
+        return (["id", "order_id", "status", "amount", "reason"], [[str(r.id), str(r.order_id), r.status, str(r.amount), r.reason or ""] for r in rows])
+    raise HTTPException(404, "Unknown report type")
+
+
+def _csv_response(kind: str, headers: list[str], rows: list[list[str]]):
     buf = io.StringIO()
     writer = csv.writer(buf)
-    writer.writerow(["order_number", "status", "payment_status", "total"])
-    for o in db.query(Order).all():
-        writer.writerow([o.order_number, o.status, o.payment_status, o.total_amount])
+    writer.writerow(headers)
+    writer.writerows(rows)
     buf.seek(0)
-    return StreamingResponse(iter([buf.getvalue()]), media_type="text/csv", headers={"Content-Disposition": "attachment; filename=orders.csv"})
+    return StreamingResponse(iter([buf.getvalue()]), media_type="text/csv", headers={"Content-Disposition": f"attachment; filename={kind}.csv"})
 
 
-@router.get("/reports/orders.pdf")
-def orders_pdf(user: User = Depends(admin_only), db: Session = Depends(get_db)):
+def _pdf_response(kind: str, headers: list[str], rows: list[list[str]]):
     from reportlab.lib.pagesizes import A4
     from reportlab.pdfgen import canvas
 
     buf = io.BytesIO()
     c = canvas.Canvas(buf, pagesize=A4)
     c.setFont("Helvetica-Bold", 14)
-    c.drawString(40, 800, "PlateRoute order report")
+    c.drawString(40, 800, f"PlateRoute {kind} report")
     y = 770
-    c.setFont("Helvetica", 10)
-    for o in db.query(Order).order_by(Order.created_at.desc()).limit(40):
-        c.drawString(40, y, f"{o.order_number}  {o.status}  {o.total_amount}")
-        y -= 16
+    c.setFont("Helvetica", 9)
+    c.drawString(40, y, " | ".join(headers)[:110])
+    y -= 16
+    for row in rows[:80]:
+        c.drawString(40, y, " | ".join(row)[:110])
+        y -= 14
         if y < 40:
             c.showPage()
             y = 800
+            c.setFont("Helvetica", 9)
     c.save()
     buf.seek(0)
-    return StreamingResponse(buf, media_type="application/pdf", headers={"Content-Disposition": "attachment; filename=orders.pdf"})
+    return StreamingResponse(buf, media_type="application/pdf", headers={"Content-Disposition": f"attachment; filename={kind}.pdf"})
+
+
+@router.get("/reports/{kind}.csv")
+def report_csv(kind: str, user: User = Depends(admin_only), db: Session = Depends(get_db)):
+    headers, rows = _report_table(kind, db)
+    return _csv_response(kind, headers, rows)
+
+
+@router.get("/reports/{kind}.pdf")
+def report_pdf(kind: str, user: User = Depends(admin_only), db: Session = Depends(get_db)):
+    headers, rows = _report_table(kind, db)
+    return _pdf_response(kind, headers, rows)
 
 
 @router.get("/analytics")
 def analytics(user: User = Depends(admin_only), db: Session = Depends(get_db)):
+    reconcile_cod_payments(db)
     orders = db.query(Order).all()
+    snap = platform_snapshot(db)
     return {
-        "revenue_reports": str(money(sum((o.total_amount for o in orders if o.status == "delivered"), Decimal("0.00")))),
+        "revenue_reports": snap["platform_revenue"],
+        "gmv": snap["gmv"],
+        "platform_revenue": snap["platform_revenue"],
         "order_reports": len(orders),
         "customer_acquisition": db.query(CustomerProfile).count(),
         "restaurant_performance": db.query(RestaurantProfile).count(),

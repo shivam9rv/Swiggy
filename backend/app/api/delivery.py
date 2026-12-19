@@ -229,6 +229,10 @@ def deliver(assignment_id: UUID, user: User = Depends(partner_only), db: Session
     order.delivered_at = datetime.now(timezone.utc)
     if order.payment_method == "cod":
         order.payment_status = "paid"
+        from app.models import Payment
+
+        for payment in db.query(Payment).filter(Payment.order_id == order.id).all():
+            payment.status = "paid"
     notify_user(db, order.customer_id, "Delivered", f"Order {order.order_number} was delivered")
     db.commit()
     return {"status": order.status}

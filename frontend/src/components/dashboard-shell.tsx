@@ -9,11 +9,13 @@ export function DashboardShell({
   links,
   children,
   onNavigate,
+  activeHref,
 }: {
   title: string;
   links: { href: string; label: string }[];
   children: React.ReactNode;
   onNavigate?: (href: string) => void;
+  activeHref?: string;
 }) {
   const logout = useAuth((s) => s.logout);
   return (
@@ -31,7 +33,7 @@ export function DashboardShell({
               <a
                 key={link.href}
                 href={link.href}
-                className="rounded-full border bg-white px-3 py-1 text-sm"
+                className={`rounded-full border px-3 py-1 text-sm ${activeHref === link.href ? "bg-orange-500 text-white" : "bg-white"}`}
                 onClick={(e) => {
                   if (onNavigate) {
                     e.preventDefault();

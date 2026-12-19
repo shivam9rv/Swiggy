@@ -126,7 +126,7 @@ def order_out(order: Order, extra: dict | None = None) -> dict:
         "restaurant_name": order.restaurant.name if order.restaurant else None,
         "status": order.status,
         "payment_method": order.payment_method,
-        "payment_status": order.payment_status,
+        "payment_status": "paid" if order.status == "delivered" and order.payment_method == "cod" and order.payment_status == "cod_pending" else order.payment_status,
         "subtotal": dec(order.subtotal),
         "tax_amount": dec(order.tax_amount),
         "delivery_fee": dec(order.delivery_fee),

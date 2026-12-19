@@ -326,6 +326,9 @@ def local_complete(payment_id: UUID, user: User = Depends(customer_only), db: Se
 
 @router.get("/orders")
 def my_orders(user: User = Depends(customer_only), db: Session = Depends(get_db)):
+    from app.services.metrics import reconcile_cod_payments
+
+    reconcile_cod_payments(db)
     orders = (
         db.query(Order)
         .options(joinedload(Order.items), joinedload(Order.status_history), joinedload(Order.restaurant), joinedload(Order.address))
@@ -338,6 +341,9 @@ def my_orders(user: User = Depends(customer_only), db: Session = Depends(get_db)
 
 @router.get("/orders/{order_id}")
 def order_detail(order_id: UUID, user: User = Depends(customer_only), db: Session = Depends(get_db)):
+    from app.services.metrics import reconcile_cod_payments
+
+    reconcile_cod_payments(db)
     order = (
         db.query(Order)
         .options(
@@ -408,6 +414,9 @@ def reorder(order_id: UUID, user: User = Depends(customer_only), db: Session = D
 
 @router.get("/payments/history")
 def payment_history(user: User = Depends(customer_only), db: Session = Depends(get_db)):
+    from app.services.metrics import reconcile_cod_payments
+
+    reconcile_cod_payments(db)
     rows = db.query(Payment).filter(Payment.user_id == user.id).order_by(Payment.created_at.desc()).all()
     return [
         {

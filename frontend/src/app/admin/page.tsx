@@ -18,6 +18,7 @@ type Order = { id: string; order_number: string; status: string; payment_status:
 type Ticket = { id: string; subject: string; status: string; messages?: { body: string }[] };
 type Finance = {
   platform_revenue: string;
+  gmv: string;
   restaurant_commissions: string;
   delivery_charges: string;
   platform_fees: string;
@@ -93,14 +94,8 @@ export default function AdminDashboard() {
       title={isAdmin ? "Admin dashboard" : "Support dashboard"}
       links={TABS.filter((t) => isAdmin || !["finance", "marketing", "config", "reports"].includes(t)).map((t) => ({ href: `#${t}`, label: t }))}
       onNavigate={(href) => setTab(href.replace("#", "") as (typeof TABS)[number])}
+      activeHref={`#${tab}`}
     >
-      <div className="flex flex-wrap gap-2">
-        {TABS.filter((t) => isAdmin || !["finance", "marketing", "config", "reports"].includes(t)).map((t) => (
-          <Button key={t} size="sm" variant={tab === t ? "default" : "outline"} onClick={() => setTab(t)}>
-            {t}
-          </Button>
-        ))}
-      </div>
 
       {tab === "overview" ? (
         <section id="overview" className="grid gap-3 md:grid-cols-4">
@@ -222,6 +217,7 @@ export default function AdminDashboard() {
           <CardContent className="space-y-4 text-sm">
             <div className="grid gap-3 md:grid-cols-3">
               <p>Platform revenue: ₹{finance.data?.platform_revenue}</p>
+              <p>GMV: ₹{finance.data?.gmv}</p>
               <p>Restaurant commissions: ₹{finance.data?.restaurant_commissions}</p>
               <p>Delivery charges: ₹{finance.data?.delivery_charges}</p>
               <p>Platform fees: ₹{finance.data?.platform_fees}</p>
@@ -390,13 +386,18 @@ export default function AdminDashboard() {
                     </p>
                   ))
               : null}
-            <div className="flex gap-2">
-              <Button variant="outline" onClick={() => downloadFile("/admin/reports/orders.csv", "orders.csv")}>
-                Export CSV
-              </Button>
-              <Button variant="outline" onClick={() => downloadFile("/admin/reports/orders.pdf", "orders.pdf")}>
-                Export PDF
-              </Button>
+            <div className="space-y-2">
+              {["revenue", "orders", "customers", "restaurants", "delivery", "payments", "refunds"].map((kind) => (
+                <div key={kind} className="flex flex-wrap items-center gap-2">
+                  <span className="w-28 capitalize">{kind}</span>
+                  <Button size="sm" variant="outline" onClick={() => downloadFile(`/admin/reports/${kind}.csv`, `${kind}.csv`)}>
+                    CSV
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => downloadFile(`/admin/reports/${kind}.pdf`, `${kind}.pdf`)}>
+                    PDF
+                  </Button>
+                </div>
+              ))}
             </div>
           </CardContent>
         </Card>

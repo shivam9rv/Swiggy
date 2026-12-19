@@ -92,6 +92,14 @@ export default function RestaurantDashboard() {
           </Card>
         ))}
       </section>
+      <Card>
+        <CardHeader>
+          <CardTitle>Revenue chart</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <RevenueChart points={(dash.data?.revenue_chart as { date: string; revenue: number }[]) || []} />
+        </CardContent>
+      </Card>
 
       <Card id="orders">
         <CardHeader>
@@ -303,5 +311,38 @@ export default function RestaurantDashboard() {
         </CardContent>
       </Card>
     </DashboardShell>
+  );
+}
+
+function RevenueChart({ points }: { points: { date: string; revenue: number }[] }) {
+  if (!points.length) return <p className="text-sm text-muted-foreground">No delivered sales yet.</p>;
+  const max = Math.max(...points.map((p) => p.revenue), 1);
+  const width = Math.max(360, points.length * 80);
+  const height = 180;
+  const chartHeight = 130;
+  return (
+    <svg viewBox={`0 0 ${width} ${height}`} className="h-48 w-full" role="img" aria-label="Revenue chart">
+      <line x1="36" y1="10" x2="36" y2={chartHeight} stroke="#cbd5e1" />
+      <line x1="36" y1={chartHeight} x2={width - 10} y2={chartHeight} stroke="#cbd5e1" />
+      <text x="4" y="18" fontSize="10" fill="#64748b">
+        ₹{Math.round(max)}
+      </text>
+      {points.map((point, index) => {
+        const barHeight = Math.max(8, (point.revenue / max) * (chartHeight - 20));
+        const x = 56 + index * 80;
+        const y = chartHeight - barHeight;
+        return (
+          <g key={point.date}>
+            <rect x={x} y={y} width="36" height={barHeight} rx="4" fill="#f97316" />
+            <text x={x + 18} y={y - 6} textAnchor="middle" fontSize="10" fill="#334155">
+              ₹{point.revenue}
+            </text>
+            <text x={x + 18} y={chartHeight + 16} textAnchor="middle" fontSize="10" fill="#64748b">
+              {point.date.slice(5)}
+            </text>
+          </g>
+        );
+      })}
+    </svg>
   );
 }

@@ -43,6 +43,7 @@ def test_cod_order_through_delivery(client, customer_token, restaurant_token, pa
 
     final = client.get(f"/api/v1/orders/{order['id']}", headers=auth(customer_token)).json()
     assert final["status"] == "delivered"
+    assert final["payment_status"] == "paid"
     statuses = [t["to_status"] for t in final["timeline"]]
     for expected in [
         "placed",

@@ -62,6 +62,9 @@ def seed_if_empty(db: Session | None = None) -> None:
         if db.query(User).filter(User.email == "admin@example.com").first():
             _expand_catalog_if_needed(db)
             db.commit()
+            from app.services.metrics import reconcile_cod_payments
+
+            reconcile_cod_payments(db)
             return
         _seed(db)
         db.commit()
