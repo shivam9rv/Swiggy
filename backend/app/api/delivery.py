@@ -60,6 +60,22 @@ def me(user: User = Depends(partner_only), db: Session = Depends(get_db)):
     return partner_out(get_partner(db, user))
 
 
+@router.patch("/me")
+def update_me(payload: PartnerRegisterIn, user: User = Depends(partner_only), db: Session = Depends(get_db)):
+    partner = get_partner(db, user)
+    for key, value in payload.model_dump(exclude_unset=True).items():
+        setattr(partner, key, value)
+    db.commit()
+    return partner_out(partner)
+
+
+@router.get("/documents")
+def list_docs(user: User = Depends(partner_only), db: Session = Depends(get_db)):
+    partner = get_partner(db, user)
+    rows = db.query(DeliveryPartnerDocument).filter(DeliveryPartnerDocument.partner_id == partner.id, DeliveryPartnerDocument.deleted_at.is_(None)).all()
+    return [{"id": str(d.id), "doc_type": d.doc_type, "file_url": d.file_url, "status": d.status} for d in rows]
+
+
 @router.post("/online")
 def set_online(online: bool, user: User = Depends(partner_only), db: Session = Depends(get_db)):
     partner = get_partner(db, user)

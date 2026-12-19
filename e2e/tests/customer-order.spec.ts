@@ -15,5 +15,7 @@ test("customer can log in, order, and follow delivery", async ({ page }) => {
   await page.getByRole("button", { name: "Checkout" }).click();
   await page.getByRole("button", { name: "Place order" }).click();
   await expect(page.getByRole("heading", { name: /Track PR/ })).toBeVisible({ timeout: 20000 });
-  await expect(page.getByText("Status: restaurant notified")).toBeVisible();
+  await expect(page.getByText("Order timeline")).toBeVisible();
+  await expect(page.getByText(/restaurant notified/i).first()).toBeVisible();
+  await expect(page.getByRole("paragraph").filter({ hasText: /^Restaurant$/ })).toBeVisible();
 });

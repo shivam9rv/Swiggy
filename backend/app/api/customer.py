@@ -196,6 +196,18 @@ def add_cart_item(payload: CartAddIn, user: User = Depends(customer_only), db: S
         cart.coupon_id = None
         db.flush()
     cart.restaurant_id = food.restaurant_id
+    existing = next(
+        (
+            row
+            for row in cart.items
+            if row.food_item_id == food.id and row.variant_id == payload.variant_id and not payload.addon_ids and not row.customizations
+        ),
+        None,
+    )
+    if existing:
+        existing.quantity += payload.quantity
+        db.commit()
+        return cart_payload(db, user)
     item = CartItem(
         cart_id=cart.id,
         food_item_id=food.id,
@@ -328,7 +340,12 @@ def my_orders(user: User = Depends(customer_only), db: Session = Depends(get_db)
 def order_detail(order_id: UUID, user: User = Depends(customer_only), db: Session = Depends(get_db)):
     order = (
         db.query(Order)
-        .options(joinedload(Order.items), joinedload(Order.status_history), joinedload(Order.restaurant), joinedload(Order.address))
+        .options(
+            joinedload(Order.items),
+            joinedload(Order.status_history),
+            joinedload(Order.restaurant),
+            joinedload(Order.address),
+        )
         .filter(Order.id == order_id, Order.customer_id == user.id)
         .first()
     )
@@ -337,14 +354,25 @@ def order_detail(order_id: UUID, user: User = Depends(customer_only), db: Sessio
     from app.models import DeliveryAssignment, DeliveryPartner
 
     assignment = db.query(DeliveryAssignment).filter(DeliveryAssignment.order_id == order.id).first()
-    partner = db.get(DeliveryPartner, assignment.partner_id) if assignment and assignment.partner_id else None
+    partner = (
+        db.query(DeliveryPartner).options(joinedload(DeliveryPartner.user)).filter(DeliveryPartner.id == assignment.partner_id).first()
+        if assignment and assignment.partner_id
+        else None
+    )
+    partner_user = partner.user if partner else None
     extra = {
         "restaurant_phone": order.restaurant.phone if order.restaurant else None,
+        "restaurant_address": order.restaurant.address_line if order.restaurant else None,
+        "restaurant_lat": str(order.restaurant.lat) if order.restaurant else None,
+        "restaurant_lng": str(order.restaurant.lng) if order.restaurant else None,
+        "assignment_status": assignment.status if assignment else None,
         "partner": {
-            "name": partner.user.full_name if partner and partner.user else None,
-            "phone": partner.user.phone if partner and partner.user else None,
+            "name": partner_user.full_name if partner_user else None,
+            "phone": partner_user.phone if partner_user else None,
             "lat": str(partner.current_lat) if partner and partner.current_lat else None,
             "lng": str(partner.current_lng) if partner and partner.current_lng else None,
+            "vehicle_type": partner.vehicle_type if partner else None,
+            "vehicle_number": partner.vehicle_number if partner else None,
         }
         if partner
         else None,

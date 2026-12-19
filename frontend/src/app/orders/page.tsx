@@ -25,7 +25,7 @@ export default function OrdersPage() {
                   <div className="text-sm text-muted-foreground">{o.restaurant_name}</div>
                 </div>
                 <div className="text-right text-sm">
-                  <div>{o.status}</div>
+                  <div className="capitalize">{o.status.replaceAll("_", " ")}</div>
                   <div>₹{o.total_amount}</div>
                 </div>
               </CardContent>

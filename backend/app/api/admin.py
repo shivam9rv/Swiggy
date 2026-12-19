@@ -25,6 +25,9 @@ from app.models import (
     PromotionalBanner,
     ReferralCampaign,
     Refund,
+    DeliveryPartnerDocument,
+    FoodItem,
+    RestaurantDocument,
     RestaurantProfile,
     RestaurantSettlement,
     ServiceArea,
@@ -237,11 +240,32 @@ def finance(user: User = Depends(admin_only), db: Session = Depends(get_db)):
         "platform_fees": str(money(sum((o.platform_fee for o in orders), Decimal("0.00")))),
         "tax": str(money(sum((o.tax_amount for o in orders), Decimal("0.00")))),
         "settlements": [
-            {"id": str(s.id), "status": s.status, "net_payout": str(s.net_payout)}
+            {
+                "id": str(s.id),
+                "restaurant_id": str(s.restaurant_id),
+                "restaurant_name": (db.get(RestaurantProfile, s.restaurant_id).name if db.get(RestaurantProfile, s.restaurant_id) else None),
+                "status": s.status,
+                "gross_sales": str(s.gross_sales),
+                "commission_amount": str(s.commission_amount),
+                "net_payout": str(s.net_payout),
+            }
             for s in db.query(RestaurantSettlement).all()
         ],
-        "payouts": [{"id": str(p.id), "status": p.status, "amount": str(p.amount)} for p in db.query(DeliveryPartnerPayout).all()],
-        "refunds": [{"id": str(r.id), "status": r.status, "amount": str(r.amount)} for r in db.query(Refund).all()],
+        "payouts": [
+            {
+                "id": str(p.id),
+                "partner_id": str(p.partner_id),
+                "status": p.status,
+                "amount": str(p.amount),
+            }
+            for p in db.query(DeliveryPartnerPayout).all()
+        ],
+        "refunds": [{"id": str(r.id), "order_id": str(r.order_id), "status": r.status, "amount": str(r.amount), "reason": r.reason} for r in db.query(Refund).all()],
+        "reconciliation": {
+            "delivered_orders": len(orders),
+            "paid_payments": db.query(Payment).filter(Payment.status == "paid").count(),
+            "pending_refunds": db.query(Refund).filter(Refund.status == "pending").count(),
+        },
     }
 
 
@@ -284,7 +308,38 @@ def create_coupon(payload: CouponIn, user: User = Depends(admin_only), db: Sessi
 
 @router.get("/coupons")
 def list_coupons(user: User = Depends(admin_only), db: Session = Depends(get_db)):
-    return [{"id": str(c.id), "code": c.code, "is_active": c.is_active} for c in db.query(Coupon).all()]
+    return [
+        {
+            "id": str(c.id),
+            "code": c.code,
+            "description": c.description,
+            "discount_type": c.discount_type,
+            "discount_value": str(c.discount_value),
+            "is_active": c.is_active,
+        }
+        for c in db.query(Coupon).all()
+    ]
+
+
+@router.get("/banners")
+def list_banners(user: User = Depends(admin_only), db: Session = Depends(get_db)):
+    return [
+        {"id": str(b.id), "title": b.title, "image_url": b.image_url, "link_url": b.link_url, "is_active": b.is_active}
+        for b in db.query(PromotionalBanner).filter(PromotionalBanner.deleted_at.is_(None)).all()
+    ]
+
+
+@router.get("/cities")
+def list_admin_cities(user: User = Depends(admin_only), db: Session = Depends(get_db)):
+    return [
+        {"id": str(c.id), "name": c.name, "state": c.state, "is_active": c.is_active}
+        for c in db.query(City).filter(City.deleted_at.is_(None)).all()
+    ]
+
+
+@router.get("/referrals")
+def list_referrals(user: User = Depends(admin_only), db: Session = Depends(get_db)):
+    return [{"id": str(r.id), "name": r.name, "reward_points": r.reward_points, "is_active": r.is_active} for r in db.query(ReferralCampaign).all()]
 
 
 @router.post("/banners")
@@ -340,7 +395,16 @@ def create_city(payload: CityIn, user: User = Depends(admin_only), db: Session =
 @router.get("/tickets")
 def tickets(user: User = Depends(staff), db: Session = Depends(get_db)):
     rows = db.query(SupportTicket).options(joinedload(SupportTicket.messages)).all()
-    return [{"id": str(t.id), "subject": t.subject, "status": t.status, "user_id": str(t.user_id)} for t in rows]
+    return [
+        {
+            "id": str(t.id),
+            "subject": t.subject,
+            "status": t.status,
+            "user_id": str(t.user_id),
+            "messages": [{"body": m.body, "sender_id": str(m.sender_id), "created_at": m.created_at.isoformat() if m.created_at else None} for m in t.messages],
+        }
+        for t in rows
+    ]
 
 
 @router.post("/tickets/{ticket_id}/reply")
@@ -396,4 +460,93 @@ def analytics(user: User = Depends(admin_only), db: Session = Depends(get_db)):
         "delivery_performance": db.query(DeliveryPartner).count(),
         "payment_reports": db.query(Payment).count(),
         "refund_reports": db.query(Refund).count(),
+        "restaurants": [
+            {"id": str(r.id), "name": r.name, "rating": str(r.avg_rating), "orders": db.query(Order).filter(Order.restaurant_id == r.id).count()}
+            for r in db.query(RestaurantProfile).all()
+        ],
+        "partners": [
+            {"id": str(p.id), "name": p.user.full_name if p.user else None, "status": p.approval_status, "online": p.is_online}
+            for p in db.query(DeliveryPartner).options(joinedload(DeliveryPartner.user)).all()
+        ],
     }
+
+
+@router.get("/restaurants/{restaurant_id}/documents")
+def restaurant_documents(restaurant_id: UUID, user: User = Depends(staff), db: Session = Depends(get_db)):
+    rows = db.query(RestaurantDocument).filter(RestaurantDocument.restaurant_id == restaurant_id, RestaurantDocument.deleted_at.is_(None)).all()
+    return [{"id": str(d.id), "doc_type": d.doc_type, "file_url": d.file_url, "status": d.status} for d in rows]
+
+
+@router.post("/restaurants/documents/{doc_id}/verify")
+def verify_restaurant_document(doc_id: UUID, approved: bool = True, user: User = Depends(admin_only), db: Session = Depends(get_db)):
+    doc = db.get(RestaurantDocument, doc_id)
+    if not doc:
+        raise HTTPException(404, "Document not found")
+    doc.status = "approved" if approved else "rejected"
+    db.commit()
+    return {"id": str(doc.id), "status": doc.status}
+
+
+@router.get("/partners/{partner_id}/documents")
+def partner_documents(partner_id: UUID, user: User = Depends(staff), db: Session = Depends(get_db)):
+    rows = db.query(DeliveryPartnerDocument).filter(DeliveryPartnerDocument.partner_id == partner_id, DeliveryPartnerDocument.deleted_at.is_(None)).all()
+    return [{"id": str(d.id), "doc_type": d.doc_type, "file_url": d.file_url, "status": d.status} for d in rows]
+
+
+@router.post("/partners/documents/{doc_id}/verify")
+def verify_partner_document(doc_id: UUID, approved: bool = True, user: User = Depends(admin_only), db: Session = Depends(get_db)):
+    doc = db.get(DeliveryPartnerDocument, doc_id)
+    if not doc:
+        raise HTTPException(404, "Document not found")
+    doc.status = "approved" if approved else "rejected"
+    db.commit()
+    return {"id": str(doc.id), "status": doc.status}
+
+
+@router.post("/payouts/run")
+def run_payouts(user: User = Depends(admin_only), db: Session = Depends(get_db)):
+    from app.models import DeliveryAssignment
+
+    created = 0
+    now = datetime.now(timezone.utc)
+    for partner in db.query(DeliveryPartner).all():
+        assignments = (
+            db.query(DeliveryAssignment)
+            .filter(DeliveryAssignment.partner_id == partner.id, DeliveryAssignment.status == "delivered")
+            .all()
+        )
+        amount = sum((a.earnings_amount + a.incentive_amount + a.tip_amount - a.penalty_amount for a in assignments), Decimal("0.00"))
+        if amount <= 0:
+            continue
+        db.add(DeliveryPartnerPayout(partner_id=partner.id, amount=money(amount), status="pending", period_start=now, period_end=now))
+        created += 1
+    db.commit()
+    return {"created": created}
+
+
+@router.post("/food/{item_id}/feature")
+def feature_food(item_id: UUID, featured: bool = True, user: User = Depends(admin_only), db: Session = Depends(get_db)):
+    item = db.get(FoodItem, item_id)
+    if not item:
+        raise HTTPException(404, "Item not found")
+    item.is_featured = featured
+    db.commit()
+    return {"id": str(item.id), "is_featured": item.is_featured}
+
+
+@router.get("/food")
+def list_food(user: User = Depends(admin_only), db: Session = Depends(get_db)):
+    items = db.query(FoodItem).filter(FoodItem.deleted_at.is_(None)).order_by(FoodItem.name).limit(80).all()
+    return [{"id": str(i.id), "name": i.name, "restaurant_id": str(i.restaurant_id), "is_featured": i.is_featured, "price": str(i.price)} for i in items]
+
+
+@router.post("/orders/{order_id}/cancel")
+def admin_cancel(order_id: UUID, reason: str = "Cancelled by admin", user: User = Depends(staff), db: Session = Depends(get_db)):
+    from app.services.orders import cancel_order
+
+    order = db.get(Order, order_id)
+    if not order:
+        raise HTTPException(404, "Order not found")
+    cancel_order(db, order, user.id, reason)
+    db.commit()
+    return {"status": order.status}

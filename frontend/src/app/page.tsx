@@ -11,15 +11,25 @@ import { useLocationStore } from "@/lib/store";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+type Dish = {
+  id: string;
+  name: string;
+  restaurant_id: string;
+  price: string;
+  discounted_price?: string | null;
+  images?: { url: string }[];
+};
+
 type HomeData = {
-  banners: { id: string; title: string; image_url: string }[];
+  banners: { id: string; title: string; image_url: string; link_url?: string | null }[];
   popular: Restaurant[];
   top_rated: Restaurant[];
   nearby: Restaurant[];
   featured: Restaurant[];
+  offers: Restaurant[];
   recently_viewed: Restaurant[];
-  cuisines: { id: string; name: string; slug: string }[];
-  trending_dishes: { id: string; name: string; restaurant_id: string; price: string; discounted_price?: string | null }[];
+  cuisines: { id: string; name: string; slug: string; image_url?: string | null }[];
+  trending_dishes: Dish[];
 };
 
 export default function HomePage() {
@@ -27,7 +37,7 @@ export default function HomePage() {
   const { cityName, setCity } = useLocationStore();
   const [q, setQ] = useState("");
   const cities = useQuery({ queryKey: ["cities"], queryFn: () => api<{ id: string; name: string }[]>("/cities") });
-  const home = useQuery({ queryKey: ["home"], queryFn: () => api<HomeData>("/home") });
+  const home = useQuery({ queryKey: ["home"], queryFn: () => api<HomeData>("/home?lat=12.975&lng=77.605") });
 
   return (
     <>
@@ -68,18 +78,19 @@ export default function HomePage() {
         {home.data?.banners?.length ? (
           <section className="grid gap-4 md:grid-cols-2">
             {home.data.banners.map((b) => (
-              <div key={b.id} className="rounded-2xl bg-cover bg-center p-8 text-white" style={{ backgroundImage: `linear-gradient(rgba(0,0,0,.35),rgba(0,0,0,.35)), url(${b.image_url})` }}>
+              <Link key={b.id} href={b.link_url || "/restaurants"} className="rounded-2xl bg-cover bg-center p-8 text-white" style={{ backgroundImage: `linear-gradient(rgba(0,0,0,.35),rgba(0,0,0,.35)), url(${b.image_url})` }}>
                 <h2 className="text-2xl font-semibold">{b.title}</h2>
-              </div>
+              </Link>
             ))}
           </section>
         ) : null}
 
         <Section title="Popular categories">
-          <div className="flex flex-wrap gap-2">
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-6">
             {home.data?.cuisines.map((c) => (
-              <Link key={c.id} href={`/restaurants?cuisine=${c.slug}`} className="rounded-full border bg-white px-4 py-2 text-sm">
-                {c.name}
+              <Link key={c.id} href={`/restaurants?cuisine=${c.slug}`} className="overflow-hidden rounded-2xl border bg-white">
+                <div className="h-20 bg-cover bg-center" style={{ backgroundImage: `url(${c.image_url})` }} />
+                <div className="p-2 text-center text-sm font-medium">{c.name}</div>
               </Link>
             ))}
           </div>
@@ -88,15 +99,19 @@ export default function HomePage() {
         <RestaurantSection title="Popular restaurants" items={home.data?.popular} />
         <RestaurantSection title="Top rated" items={home.data?.top_rated} />
         <RestaurantSection title="Nearby restaurants" items={home.data?.nearby} />
-        <RestaurantSection title="Exclusive offers" items={home.data?.featured} />
+        <RestaurantSection title="Exclusive offers" items={home.data?.offers} />
+        <RestaurantSection title="Featured restaurants" items={home.data?.featured} />
         {home.data?.recently_viewed?.length ? <RestaurantSection title="Recently viewed" items={home.data.recently_viewed} /> : null}
 
         <Section title="Trending dishes">
-          <div className="grid gap-3 md:grid-cols-3">
+          <div className="grid gap-3 md:grid-cols-4">
             {home.data?.trending_dishes.map((d) => (
-              <Link key={d.id} href={`/restaurants/${d.restaurant_id}`} className="rounded-xl border bg-white p-4">
-                <div className="font-medium">{d.name}</div>
-                <div className="text-sm text-muted-foreground">₹{d.discounted_price || d.price}</div>
+              <Link key={d.id} href={`/restaurants/${d.restaurant_id}`} className="overflow-hidden rounded-xl border bg-white">
+                <div className="h-28 bg-cover bg-center" style={{ backgroundImage: `url(${d.images?.[0]?.url || ""})` }} />
+                <div className="p-3">
+                  <div className="font-medium">{d.name}</div>
+                  <div className="text-sm text-muted-foreground">₹{d.discounted_price || d.price}</div>
+                </div>
               </Link>
             ))}
           </div>
@@ -119,9 +134,9 @@ function RestaurantSection({ title, items }: { title: string; items?: Restaurant
   if (!items?.length) return null;
   return (
     <Section title={title}>
-      <div className="grid gap-4 md:grid-cols-3">
+      <div className="grid gap-4 md:grid-cols-4">
         {items.map((r) => (
-          <RestaurantCard key={r.id} restaurant={r} />
+          <RestaurantCard key={`${title}-${r.id}`} restaurant={r} />
         ))}
       </div>
     </Section>

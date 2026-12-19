@@ -165,6 +165,13 @@ async def upload_document(doc_type: str, file: UploadFile = File(...), user: Use
     return {"id": str(doc.id), "file_url": doc.file_url, "status": doc.status}
 
 
+@router.get("/documents")
+def list_documents(user: User = Depends(owner_only), db: Session = Depends(get_db)):
+    restaurant = get_owned_restaurant(db, user)
+    rows = db.query(RestaurantDocument).filter(RestaurantDocument.restaurant_id == restaurant.id, RestaurantDocument.deleted_at.is_(None)).all()
+    return [{"id": str(d.id), "doc_type": d.doc_type, "file_url": d.file_url, "status": d.status} for d in rows]
+
+
 @router.get("/dashboard")
 def dashboard(user: User = Depends(owner_only), db: Session = Depends(get_db)):
     restaurant = get_owned_restaurant(db, user)
@@ -444,7 +451,7 @@ def analytics(user: User = Depends(owner_only), db: Session = Depends(get_db)):
         "weekly_sales": sales_since(7),
         "monthly_sales": sales_since(30),
         "bestsellers": [{"name": n, "qty": q} for n, q in ranked[:5]],
-        "low_performing": [{"name": n, "qty": q} for n, q in ranked[-5:]],
+        "low_performing": [{"name": n, "qty": q} for n, q in list(reversed(ranked))[:5] if n not in {x[0] for x in ranked[:5]}],
         "peak_hours": [{"hour": h, "orders": c} for h, c in sorted(hours.items())],
         "feedback": [{"rating": r.rating, "comment": r.comment} for r in reviews[:20]],
         "cancellations": len([o for o in orders if o.status in {"cancelled", "rejected"}]),

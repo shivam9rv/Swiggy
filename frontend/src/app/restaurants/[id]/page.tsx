@@ -21,6 +21,7 @@ type Food = {
   is_available: boolean;
   is_bestseller: boolean;
   allergens?: string | null;
+  images?: { url: string }[];
   variants: { id: string; name: string; price_delta: string }[];
   addons: { id: string; name: string; price: string }[];
 };
@@ -153,7 +154,8 @@ function MenuBlock({ title, items, onAdd }: { title: string; items?: Food[]; onA
       {items.map((food) => (
         <Card key={food.id}>
           <CardContent className="flex items-center justify-between gap-4 p-4">
-            <div>
+            <div className="h-20 w-20 shrink-0 rounded-lg bg-cover bg-center" style={{ backgroundImage: `url(${food.images?.[0]?.url || ""})` }} />
+            <div className="flex-1">
               <div className="flex items-center gap-2">
                 <span className={`h-3 w-3 rounded-sm ${food.is_veg ? "bg-green-600" : "bg-red-600"}`} />
                 <h3 className="font-medium">{food.name}</h3>

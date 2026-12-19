@@ -91,9 +91,24 @@ def list_banners(city_id: UUID | None = None, db: Session = Depends(get_db)):
     return [{"id": str(b.id), "title": b.title, "image_url": b.image_url, "link_url": b.link_url} for b in rows]
 
 
+def _distance_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
+    from math import asin, cos, radians, sin, sqrt
+
+    dlat = radians(lat2 - lat1)
+    dlng = radians(lng2 - lng1)
+    a = sin(dlat / 2) ** 2 + cos(radians(lat1)) * cos(radians(lat2)) * sin(dlng / 2) ** 2
+    return 6371 * 2 * asin(sqrt(a))
+
+
 @router.get("/home")
-def home(city_id: UUID | None = None, user: User | None = Depends(get_optional_user), db: Session = Depends(get_db)):
-    cache_key = f"home:{city_id or 'all'}"
+def home(
+    city_id: UUID | None = None,
+    lat: float | None = None,
+    lng: float | None = None,
+    user: User | None = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+):
+    cache_key = f"home:{city_id or 'all'}:{lat or ''}:{lng or ''}"
     cached = cache_get(cache_key)
     q = db.query(RestaurantProfile).filter(
         RestaurantProfile.deleted_at.is_(None),
@@ -102,15 +117,23 @@ def home(city_id: UUID | None = None, user: User | None = Depends(get_optional_u
     if city_id:
         q = q.filter(RestaurantProfile.city_id == city_id)
     restaurants = q.all()
-    popular = sorted(restaurants, key=lambda r: r.popularity_score, reverse=True)[:8]
-    top_rated = sorted(restaurants, key=lambda r: r.avg_rating, reverse=True)[:8]
-    nearby = restaurants[:8]
-    featured = [r for r in restaurants if r.is_featured][:8]
+    popular = sorted(restaurants, key=lambda r: r.popularity_score, reverse=True)[:4]
+    top_rated = sorted(restaurants, key=lambda r: (r.avg_rating, r.rating_count), reverse=True)[:4]
+    origin_lat = lat if lat is not None else 12.975
+    origin_lng = lng if lng is not None else 77.605
+    nearby = sorted(restaurants, key=lambda r: _distance_km(origin_lat, origin_lng, float(r.lat), float(r.lng)))[:4]
+    offer_ids = {
+        row[0]
+        for row in db.query(FoodItem.restaurant_id).filter(FoodItem.discounted_price.is_not(None), FoodItem.deleted_at.is_(None)).all()
+    }
+    offers = [r for r in restaurants if r.id in offer_ids][:4]
+    featured = [r for r in restaurants if r.is_featured][:4]
     trending = (
         db.query(FoodItem)
         .options(joinedload(FoodItem.images), joinedload(FoodItem.variants), joinedload(FoodItem.addon_links).joinedload(FoodItemAddon.addon))
         .filter(FoodItem.deleted_at.is_(None), FoodItem.is_available.is_(True), FoodItem.is_bestseller.is_(True))
-        .limit(10)
+        .order_by(FoodItem.avg_rating.desc())
+        .limit(8)
         .all()
     )
     cuisines = db.query(Cuisine).filter(Cuisine.deleted_at.is_(None)).all()
@@ -133,6 +156,7 @@ def home(city_id: UUID | None = None, user: User | None = Depends(get_optional_u
         "top_rated": [restaurant_out(r) for r in top_rated],
         "nearby": [restaurant_out(r) for r in nearby],
         "featured": [restaurant_out(r) for r in featured],
+        "offers": [restaurant_out(r) for r in offers],
         "cuisines": [{"id": str(c.id), "name": c.name, "slug": c.slug, "image_url": c.image_url} for c in cuisines],
         "trending_dishes": [food_out(i) for i in trending],
         "recently_viewed": [restaurant_out(r) for r in recent],
