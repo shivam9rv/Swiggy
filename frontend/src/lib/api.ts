@@ -1,0 +1,51 @@
+const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+
+export type ApiError = { detail?: unknown };
+
+export function getToken(): string | null {
+  if (typeof window === "undefined") return null;
+  return localStorage.getItem("pr_token");
+}
+
+export function setSession(token: string, user: unknown) {
+  localStorage.setItem("pr_token", token);
+  localStorage.setItem("pr_user", JSON.stringify(user));
+}
+
+export function clearSession() {
+  localStorage.removeItem("pr_token");
+  localStorage.removeItem("pr_user");
+}
+
+export function getStoredUser<T = { id: string; full_name: string; roles: string[]; email?: string }>(): T | null {
+  if (typeof window === "undefined") return null;
+  const raw = localStorage.getItem("pr_user");
+  return raw ? (JSON.parse(raw) as T) : null;
+}
+
+export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const headers = new Headers(options.headers);
+  if (!(options.body instanceof FormData) && !headers.has("Content-Type") && options.body) {
+    headers.set("Content-Type", "application/json");
+  }
+  const token = getToken();
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  const res = await fetch(`${API_URL}/api/v1${path}`, { ...options, headers });
+  if (!res.ok) {
+    let detail: unknown = res.statusText;
+    try {
+      const data = await res.json();
+      detail = data.detail ?? data;
+    } catch {
+      /* ignore */
+    }
+    const message = typeof detail === "string" ? detail : JSON.stringify(detail);
+    throw new Error(message);
+  }
+  if (res.status === 204) return undefined as T;
+  const contentType = res.headers.get("content-type") || "";
+  if (contentType.includes("application/json")) return res.json();
+  return undefined as T;
+}
+
+export { API_URL };
