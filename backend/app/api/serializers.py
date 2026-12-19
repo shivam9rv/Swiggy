@@ -162,7 +162,28 @@ def order_out(order: Order, extra: dict | None = None) -> dict:
                 "note": h.note,
                 "created_at": h.created_at.isoformat() if h.created_at else None,
             }
-            for h in sorted(order.status_history, key=lambda x: x.created_at or 0)
+            for h in sorted(
+                order.status_history,
+                key=lambda x: (
+                    x.created_at.timestamp() if x.created_at else 0,
+                    {
+                        "placed": 1,
+                        "payment_confirmed": 2,
+                        "restaurant_notified": 3,
+                        "accepted": 4,
+                        "preparing": 5,
+                        "ready_for_pickup": 6,
+                        "partner_assigned": 7,
+                        "partner_at_restaurant": 8,
+                        "picked_up": 9,
+                        "out_for_delivery": 10,
+                        "delivered": 11,
+                        "cancelled": 12,
+                        "rejected": 12,
+                        "payment_failed": 12,
+                    }.get(x.to_status, 50),
+                ),
+            )
         ],
         "address": address_out(order.address) if order.address else None,
     }

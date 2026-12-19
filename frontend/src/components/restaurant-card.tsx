@@ -12,6 +12,7 @@ export type Restaurant = {
   cost_for_two: string;
   delivery_fee: string;
   is_veg_only?: boolean;
+  address_line?: string | null;
 };
 
 export function RestaurantCard({ restaurant }: { restaurant: Restaurant }) {
@@ -28,6 +29,7 @@ export function RestaurantCard({ restaurant }: { restaurant: Restaurant }) {
             <Badge>{restaurant.avg_rating} ★</Badge>
           </div>
           <p className="line-clamp-2 text-sm text-muted-foreground">{restaurant.description}</p>
+          {restaurant.address_line ? <p className="text-xs text-muted-foreground">{restaurant.address_line}</p> : null}
           <p className="text-xs text-muted-foreground">
             {restaurant.avg_prep_minutes} min · ₹{restaurant.cost_for_two} for two · Delivery ₹{restaurant.delivery_fee}
           </p>

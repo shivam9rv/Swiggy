@@ -5,7 +5,6 @@ import { Suspense, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { CustomerHeader } from "@/components/customer-header";
 import { RestaurantCard, type Restaurant } from "@/components/restaurant-card";
-import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
 
 function RestaurantsInner() {
@@ -47,7 +46,7 @@ function RestaurantsInner() {
       <main className="mx-auto w-full max-w-6xl space-y-6 px-4 py-8">
         <h1 className="text-3xl font-semibold">Restaurants</h1>
         <div className="grid gap-3 md:grid-cols-4">
-          <Input placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input className="h-8 w-full rounded-lg border bg-white px-3 text-sm" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} />
           <select className="rounded-md border px-3 py-2" value={cuisine} onChange={(e) => setCuisine(e.target.value)}>
             <option value="">All cuisines</option>
             {cuisines.data?.map((c) => (

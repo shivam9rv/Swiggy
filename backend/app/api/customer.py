@@ -65,6 +65,11 @@ class CartAddIn(BaseModel):
 
 class CartQtyIn(BaseModel):
     quantity: int = Field(ge=0)
+    special_instructions: str | None = None
+
+
+class CartInstructionsIn(BaseModel):
+    special_instructions: str | None = None
 
 
 class CouponIn(BaseModel):
@@ -235,6 +240,8 @@ def update_cart_item(item_id: UUID, payload: CartQtyIn, user: User = Depends(cus
         db.delete(item)
     else:
         item.quantity = payload.quantity
+        if payload.special_instructions is not None:
+            item.special_instructions = payload.special_instructions
     db.flush()
     if not cart.items:
         cart.restaurant_id = None
@@ -246,6 +253,14 @@ def update_cart_item(item_id: UUID, payload: CartQtyIn, user: User = Depends(cus
 @router.delete("/cart/items/{item_id}")
 def remove_cart_item(item_id: UUID, user: User = Depends(customer_only), db: Session = Depends(get_db)):
     return update_cart_item(item_id, CartQtyIn(quantity=0), user, db)
+
+
+@router.post("/cart/instructions")
+def set_cart_instructions(payload: CartInstructionsIn, user: User = Depends(customer_only), db: Session = Depends(get_db)):
+    cart = load_cart(db, user.id)
+    cart.special_instructions = payload.special_instructions
+    db.commit()
+    return cart_payload(db, user)
 
 
 @router.post("/cart/coupon")
@@ -440,10 +455,16 @@ def get_wishlist(user: User = Depends(customer_only), db: Session = Depends(get_
         db.add(wl)
         db.commit()
         db.refresh(wl)
-    return {
-        "restaurants": [str(i.restaurant_id) for i in wl.items if i.restaurant_id and not i.food_item_id],
-        "food_items": [str(i.food_item_id) for i in wl.items if i.food_item_id],
-    }
+    restaurants = []
+    foods = []
+    for item in wl.items:
+        if item.restaurant_id and not item.food_item_id:
+            restaurant = db.get(RestaurantProfile, item.restaurant_id)
+            restaurants.append({"id": str(item.restaurant_id), "name": restaurant.name if restaurant else str(item.restaurant_id)})
+        if item.food_item_id:
+            food = db.get(FoodItem, item.food_item_id)
+            foods.append({"id": str(item.food_item_id), "name": food.name if food else str(item.food_item_id)})
+    return {"restaurants": restaurants, "food_items": foods}
 
 
 @router.post("/wishlist")
@@ -453,8 +474,18 @@ def add_wishlist(restaurant_id: UUID | None = None, food_item_id: UUID | None = 
         wl = Wishlist(user_id=user.id)
         db.add(wl)
         db.flush()
-    db.add(WishlistItem(wishlist_id=wl.id, restaurant_id=restaurant_id, food_item_id=food_item_id))
-    db.commit()
+    existing = (
+        db.query(WishlistItem)
+        .filter(
+            WishlistItem.wishlist_id == wl.id,
+            WishlistItem.restaurant_id == restaurant_id,
+            WishlistItem.food_item_id == food_item_id,
+        )
+        .first()
+    )
+    if not existing:
+        db.add(WishlistItem(wishlist_id=wl.id, restaurant_id=restaurant_id, food_item_id=food_item_id))
+        db.commit()
     return {"saved": True}
 
 

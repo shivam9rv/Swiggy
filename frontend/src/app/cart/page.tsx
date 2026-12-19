@@ -13,8 +13,9 @@ import { useState } from "react";
 type Cart = {
   restaurant_name?: string | null;
   restriction_message: string;
+  special_instructions?: string | null;
   pricing: {
-    lines: { cart_item_id: string; name: string; quantity: number; line_total: string }[];
+    lines: { cart_item_id: string; name: string; quantity: number; line_total: string; special_instructions?: string | null; variant_name?: string | null; addons?: { name: string }[] }[];
     subtotal: string;
     tax_amount: string;
     delivery_fee: string;
@@ -29,6 +30,7 @@ export default function CartPage() {
   const qc = useQueryClient();
   const cart = useQuery({ queryKey: ["cart"], queryFn: () => api<Cart>("/cart") });
   const [code, setCode] = useState("WELCOME50");
+  const [note, setNote] = useState("");
 
   async function refresh() {
     await qc.invalidateQueries({ queryKey: ["cart"] });
@@ -62,6 +64,9 @@ export default function CartPage() {
               <div>
                 <div className="font-medium">{line.name}</div>
                 <div className="text-sm">₹{line.line_total}</div>
+                {line.variant_name ? <div className="text-xs text-muted-foreground">{line.variant_name}</div> : null}
+                {line.addons?.length ? <div className="text-xs text-muted-foreground">{line.addons.map((a) => a.name).join(", ")}</div> : null}
+                {line.special_instructions ? <div className="text-xs text-muted-foreground">{line.special_instructions}</div> : null}
               </div>
               <div className="flex items-center gap-2">
                 <Button variant="outline" onClick={() => qty(line.cart_item_id, line.quantity - 1)}>
@@ -78,6 +83,12 @@ export default function CartPage() {
         <div className="flex gap-2">
           <Input value={code} onChange={(e) => setCode(e.target.value)} />
           <Button onClick={apply}>Apply coupon</Button>
+        </div>
+        <div className="flex gap-2">
+          <Input placeholder="Special instructions for the restaurant" value={note || cart.data?.special_instructions || ""} onChange={(e) => setNote(e.target.value)} />
+          <Button variant="outline" onClick={() => api("/cart/instructions", { method: "POST", body: JSON.stringify({ special_instructions: note }) }).then(refresh)}>
+            Save instructions
+          </Button>
         </div>
         {p ? (
           <Card>

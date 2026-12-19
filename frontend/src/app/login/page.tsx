@@ -1,9 +1,12 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import { useForm } from "react-hook-form";
 import { toast } from "sonner";
+import { z } from "zod";
 import { CustomerHeader } from "@/components/customer-header";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -14,19 +17,31 @@ import { useAuth } from "@/lib/store";
 
 type TokenResponse = { access_token: string; user: { id: string; full_name: string; roles: string[]; email?: string } };
 
+const loginSchema = z.object({
+  email: z.string().email("Enter a valid email"),
+  password: z.string().min(8, "Password must be at least 8 characters"),
+});
+
+type LoginValues = z.infer<typeof loginSchema>;
+
 export default function LoginPage() {
   const router = useRouter();
   const login = useAuth((s) => s.login);
-  const [email, setEmail] = useState("customer@example.com");
-  const [password, setPassword] = useState("DemoPass123!");
+  const form = useForm<LoginValues>({
+    resolver: zodResolver(loginSchema),
+    defaultValues: { email: "customer@example.com", password: "DemoPass123!" },
+  });
   const [phone, setPhone] = useState("9000000003");
   const [otp, setOtp] = useState("");
   const [devOtp, setDevOtp] = useState<string | null>(null);
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    setReady(true);
+  }, []);
 
-  async function onEmail(e: FormEvent) {
-    e.preventDefault();
+  async function onEmail(values: LoginValues) {
     try {
-      const data = await api<TokenResponse>("/auth/login", { method: "POST", body: JSON.stringify({ email, password }) });
+      const data = await api<TokenResponse>("/auth/login", { method: "POST", body: JSON.stringify(values) });
       login(data.access_token, data.user);
       toast.success("Logged in");
       routeByRole(data.user.roles, router);
@@ -80,19 +95,25 @@ export default function LoginPage() {
             <CardTitle>Email login</CardTitle>
           </CardHeader>
           <CardContent>
-            <form className="space-y-3" onSubmit={onEmail}>
+            {ready ? (
+            <form className="space-y-3" onSubmit={form.handleSubmit(onEmail)}>
               <div>
                 <Label htmlFor="email">Email</Label>
-                <Input id="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+                <Input id="email" {...form.register("email")} />
+                {form.formState.errors.email ? <p className="text-sm text-red-600">{form.formState.errors.email.message}</p> : null}
               </div>
               <div>
                 <Label htmlFor="password">Password</Label>
-                <Input id="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
+                <Input id="password" type="password" {...form.register("password")} />
+                {form.formState.errors.password ? <p className="text-sm text-red-600">{form.formState.errors.password.message}</p> : null}
               </div>
               <Button type="submit" className="w-full">
                 Login
               </Button>
             </form>
+            ) : (
+              <p className="text-sm text-muted-foreground">Loading login form…</p>
+            )}
             <div className="mt-4 flex justify-between text-sm">
               <Link href="/register">Create account</Link>
               <Link href="/forgot-password">Forgot password</Link>

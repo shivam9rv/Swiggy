@@ -28,12 +28,18 @@ from app.models import (
     Role,
     RolePermission,
     ServiceArea,
+    SupportMessage,
+    SupportTicket,
     User,
     Wishlist,
 )
 from app.services.helpers import assign_role
 
 DEMO_PASSWORD = "DemoPass123!"
+LAUNCH_CITY = "Ahmedabad"
+LAUNCH_STATE = "Gujarat"
+LAUNCH_LAT = Decimal("23.0225000")
+LAUNCH_LNG = Decimal("72.5714000")
 
 PERMISSIONS = [
     "orders.read",
@@ -66,6 +72,8 @@ def seed_if_empty(db: Session | None = None) -> None:
 
             reconcile_cod_payments(db)
             ensure_finance_records(db)
+            _ensure_demo_ticket(db)
+            db.commit()
             return
         _seed(db)
         db.commit()
@@ -73,13 +81,56 @@ def seed_if_empty(db: Session | None = None) -> None:
 
         reconcile_cod_payments(db)
         ensure_finance_records(db)
+        _ensure_demo_ticket(db)
+        db.commit()
     finally:
         if own:
             db.close()
 
 
+def _relocate_launch_city(db: Session) -> City | None:
+    city = db.query(City).filter(City.name.in_([LAUNCH_CITY, "Bengaluru"])).first()
+    if not city:
+        city = db.query(City).first()
+    if not city:
+        return None
+    city.name = LAUNCH_CITY
+    city.state = LAUNCH_STATE
+    city.center_lat = LAUNCH_LAT
+    city.center_lng = LAUNCH_LNG
+    if not db.query(PlatformSetting).filter(PlatformSetting.key == "payment_methods").first():
+        db.add(PlatformSetting(key="payment_methods", value="cod,upi,card,netbanking,razorpay", description="payment methods"))
+    for area in db.query(ServiceArea).filter(ServiceArea.city_id == city.id).all():
+        if "Bengaluru" in area.name or area.name.startswith("Central"):
+            area.name = "Central Ahmedabad"
+    for address in db.query(CustomerAddress).all():
+        if address.city in {"Bengaluru", "Bangalore"} or address.line1 == "12 MG Road":
+            address.city = LAUNCH_CITY
+            address.line1 = "12 CG Road" if address.line1 == "12 MG Road" else address.line1
+            address.pincode = "380009"
+            address.lat = Decimal("23.0330000")
+            address.lng = Decimal("72.5570000")
+    partners = {
+        "partner": ("Navrangpura, Ahmedabad", "GJ01AB1234", "GJ0120210001", Decimal("23.0360000"), Decimal("72.5610000")),
+        "rider2": ("Satellite, Ahmedabad", "GJ05CD7788", "GJ0520220002", None, None),
+    }
+    for partner in db.query(DeliveryPartner).all():
+        user = db.get(User, partner.user_id)
+        key = "rider2" if user and user.email == "rider2@example.com" else "partner"
+        address, vehicle, license_number, lat, lng = partners[key]
+        if partner.address and ("Bengaluru" in partner.address or "Indiranagar" in partner.address or "Koramangala" in partner.address):
+            partner.address = address
+            partner.vehicle_number = vehicle
+            partner.license_number = license_number
+            if lat is not None:
+                partner.current_lat = lat
+                partner.current_lng = lng
+        partner.city_id = city.id
+    return city
+
+
 def _expand_catalog_if_needed(db: Session) -> None:
-    city = db.query(City).filter(City.name == "Bengaluru").first()
+    city = _relocate_launch_city(db)
     if not city:
         return
     for name, slug in [
@@ -107,6 +158,7 @@ def _expand_catalog_if_needed(db: Session) -> None:
             )
         )
     _ensure_extra_catalog(db, city)
+    _ensure_demo_ticket(db)
     partner2 = db.query(User).filter(User.email == "rider2@example.com").first()
     if not partner2:
         partner2 = User(
@@ -125,14 +177,26 @@ def _expand_catalog_if_needed(db: Session) -> None:
             DeliveryPartner(
                 user_id=partner2.id,
                 city_id=city.id,
-                address="Koramangala, Bengaluru",
+                address="Satellite, Ahmedabad",
                 vehicle_type="scooter",
-                vehicle_number="KA05CD7788",
-                license_number="KA0520220002",
+                vehicle_number="GJ05CD7788",
+                license_number="GJ0520220002",
                 approval_status="pending",
                 is_online=False,
             )
         )
+
+
+def _ensure_demo_ticket(db: Session) -> None:
+    if db.query(SupportTicket).first():
+        return
+    customer = db.query(User).filter(User.email == "customer@example.com").first()
+    if not customer:
+        return
+    ticket = SupportTicket(user_id=customer.id, subject="Order packaging question", status="open")
+    db.add(ticket)
+    db.flush()
+    db.add(SupportMessage(ticket_id=ticket.id, sender_id=customer.id, body="Please confirm the packaging was sealed."))
 
 
 def _seed(db: Session) -> None:
@@ -158,10 +222,10 @@ def _seed(db: Session) -> None:
     db.add(RolePermission(role_id=roles["support"].id, permission_id=perms[0].id))
     db.add(RolePermission(role_id=roles["support"].id, permission_id=perms[5].id))
 
-    city = City(name="Bengaluru", state="Karnataka", center_lat=Decimal("12.9716000"), center_lng=Decimal("77.5946000"))
+    city = City(name=LAUNCH_CITY, state=LAUNCH_STATE, center_lat=LAUNCH_LAT, center_lng=LAUNCH_LNG)
     db.add(city)
     db.flush()
-    db.add(ServiceArea(city_id=city.id, name="Central Bengaluru", radius_km=Decimal("10.00")))
+    db.add(ServiceArea(city_id=city.id, name="Central Ahmedabad", radius_km=Decimal("10.00")))
 
     settings = {
         "tax_percent": "5.00",
@@ -170,6 +234,7 @@ def _seed(db: Session) -> None:
         "min_order_value": "99.00",
         "delivery_radius_km": "10.00",
         "cod_enabled": "true",
+        "payment_methods": "cod,upi,card,netbanking,razorpay",
         "commission_percent": "18.00",
         "partner_base_earning": "35.00",
         "cancellation_window_minutes": "5",
@@ -218,11 +283,11 @@ def _seed(db: Session) -> None:
         CustomerAddress(
             user_id=customer.id,
             label="Home",
-            line1="12 MG Road",
-            city="Bengaluru",
-            pincode="560001",
-            lat=Decimal("12.9750000"),
-            lng=Decimal("77.6050000"),
+            line1="12 CG Road",
+            city="Ahmedabad",
+            pincode="380009",
+            lat=Decimal("23.0330000"),
+            lng=Decimal("72.5570000"),
             is_default=True,
             delivery_instructions="Leave at the door",
         )
@@ -234,24 +299,24 @@ def _seed(db: Session) -> None:
         DeliveryPartner(
             user_id=partner_user.id,
             city_id=city.id,
-            address="Indiranagar, Bengaluru",
+            address="Navrangpura, Ahmedabad",
             vehicle_type="bike",
-            vehicle_number="KA01AB1234",
-            license_number="KA0120210001",
+            vehicle_number="GJ01AB1234",
+            license_number="GJ0120210001",
             approval_status="approved",
             is_online=True,
-            current_lat=Decimal("12.9780000"),
-            current_lng=Decimal("77.6400000"),
+            current_lat=Decimal("23.0360000"),
+            current_lng=Decimal("72.5610000"),
         )
     )
     db.add(
         DeliveryPartner(
             user_id=partner2.id,
             city_id=city.id,
-            address="Koramangala, Bengaluru",
+            address="Satellite, Ahmedabad",
             vehicle_type="scooter",
-            vehicle_number="KA05CD7788",
-            license_number="KA0520220002",
+            vehicle_number="GJ05CD7788",
+            license_number="GJ0520220002",
             approval_status="pending",
             is_online=False,
         )
@@ -282,9 +347,9 @@ def _ensure_extra_catalog(db: Session, city: City) -> None:
             "name": "Saffron Kitchen",
             "slug": "saffron-kitchen",
             "desc": "North Indian comfort food from the tandoor",
-            "address": "100 Feet Road, Indiranagar",
-            "lat": "12.9784000",
-            "lng": "77.6408000",
+            "address": "CG Road, Navrangpura",
+            "lat": "23.0330000",
+            "lng": "72.5610000",
             "veg": False,
             "cuisine": "north-indian",
             "rating": "4.40",
@@ -308,9 +373,9 @@ def _ensure_extra_catalog(db: Session, city: City) -> None:
             "name": "Coastal Spice",
             "slug": "coastal-spice",
             "desc": "South Indian breakfast and coastal seafood",
-            "address": "5th Block, Koramangala",
-            "lat": "12.9352000",
-            "lng": "77.6245000",
+            "address": "Satellite Road",
+            "lat": "23.0300000",
+            "lng": "72.5170000",
             "veg": False,
             "cuisine": "south-indian",
             "rating": "4.70",
@@ -334,9 +399,9 @@ def _ensure_extra_catalog(db: Session, city: City) -> None:
             "name": "Dragon Wok",
             "slug": "dragon-wok",
             "desc": "Wok-tossed Chinese plates and dumplings",
-            "address": "Brigade Road",
-            "lat": "12.9719000",
-            "lng": "77.6070000",
+            "address": "Vastrapur Lake Road",
+            "lat": "23.0395000",
+            "lng": "72.5290000",
             "veg": False,
             "cuisine": "chinese",
             "rating": "4.20",
@@ -359,9 +424,9 @@ def _ensure_extra_catalog(db: Session, city: City) -> None:
             "name": "Biryani House",
             "slug": "biryani-house",
             "desc": "Hyderabadi dum biryani and kebabs",
-            "address": "Frazer Town",
-            "lat": "12.9970000",
-            "lng": "77.6140000",
+            "address": "Maninagar",
+            "lat": "22.9965000",
+            "lng": "72.6030000",
             "veg": False,
             "cuisine": "biryani",
             "rating": "4.50",
@@ -384,9 +449,9 @@ def _ensure_extra_catalog(db: Session, city: City) -> None:
             "name": "Sweet Theory",
             "slug": "sweet-theory",
             "desc": "Cakes, kulfi and plated desserts",
-            "address": "Church Street",
-            "lat": "12.9740000",
-            "lng": "77.6050000",
+            "address": "Prahlad Nagar",
+            "lat": "23.0120000",
+            "lng": "72.5100000",
             "veg": True,
             "cuisine": "desserts",
             "rating": "4.85",
@@ -409,9 +474,9 @@ def _ensure_extra_catalog(db: Session, city: City) -> None:
             "name": "Green Bowl",
             "slug": "green-bowl",
             "desc": "Salads, grain bowls and cold-pressed juices",
-            "address": "Lavelle Road",
-            "lat": "12.9690000",
-            "lng": "77.5980000",
+            "address": "Bodakdev",
+            "lat": "23.0400000",
+            "lng": "72.5120000",
             "veg": True,
             "cuisine": "healthy",
             "rating": "4.60",
@@ -434,9 +499,9 @@ def _ensure_extra_catalog(db: Session, city: City) -> None:
             "name": "Tandoor Nights",
             "slug": "tandoor-nights",
             "desc": "Late-night kebabs and rich gravies",
-            "address": "Whitefield Main Road",
-            "lat": "12.9698000",
-            "lng": "77.7500000",
+            "address": "SG Highway",
+            "lat": "23.0500000",
+            "lng": "72.5070000",
             "veg": False,
             "cuisine": "north-indian",
             "rating": "4.10",
@@ -458,9 +523,9 @@ def _ensure_extra_catalog(db: Session, city: City) -> None:
             "name": "Filter and Co",
             "slug": "filter-and-co",
             "desc": "Cafe plates, idli and filter coffee",
-            "address": "Jayanagar 4th Block",
-            "lat": "12.9250000",
-            "lng": "77.5938000",
+            "address": "Paldi",
+            "lat": "23.0130000",
+            "lng": "72.5620000",
             "veg": True,
             "cuisine": "south-indian",
             "rating": "4.90",

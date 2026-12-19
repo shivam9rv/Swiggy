@@ -119,8 +119,8 @@ def home(
     restaurants = q.all()
     popular = sorted(restaurants, key=lambda r: r.popularity_score, reverse=True)[:4]
     top_rated = sorted(restaurants, key=lambda r: (r.avg_rating, r.rating_count), reverse=True)[:4]
-    origin_lat = lat if lat is not None else 12.975
-    origin_lng = lng if lng is not None else 77.605
+    origin_lat = lat if lat is not None else 23.0225
+    origin_lng = lng if lng is not None else 72.5714
     nearby = sorted(restaurants, key=lambda r: _distance_km(origin_lat, origin_lng, float(r.lat), float(r.lng)))[:4]
     offer_ids = {
         row[0]

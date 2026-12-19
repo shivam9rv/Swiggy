@@ -5,7 +5,6 @@ import { useQuery } from "@tanstack/react-query";
 import { CustomerHeader } from "@/components/customer-header";
 import { RestaurantCard, type Restaurant } from "@/components/restaurant-card";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
 import { useLocationStore } from "@/lib/store";
 import { useRouter } from "next/navigation";
@@ -34,10 +33,26 @@ type HomeData = {
 
 export default function HomePage() {
   const router = useRouter();
-  const { cityName, setCity } = useLocationStore();
+  const { cityId, cityName, setCity } = useLocationStore();
   const [q, setQ] = useState("");
-  const cities = useQuery({ queryKey: ["cities"], queryFn: () => api<{ id: string; name: string }[]>("/cities") });
-  const home = useQuery({ queryKey: ["home"], queryFn: () => api<HomeData>("/home?lat=12.975&lng=77.605") });
+  const [coords, setCoords] = useState({ lat: "23.0225", lng: "72.5714", label: "" });
+  const cities = useQuery({ queryKey: ["cities"], queryFn: () => api<{ id: string; name: string; center_lat: string; center_lng: string }[]>("/cities") });
+  const home = useQuery({
+    queryKey: ["home", cityId, coords.lat, coords.lng],
+    queryFn: () => api<HomeData>(`/home?lat=${coords.lat}&lng=${coords.lng}${cityId ? `&city_id=${cityId}` : ""}`),
+  });
+
+  function detectLocation() {
+    const fallback = () => setCoords({ lat: "23.0225", lng: "72.5714", label: "LOCAL/DEV location fallback — using Ahmedabad city centre" });
+    if (!navigator.geolocation) {
+      fallback();
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => setCoords({ lat: String(pos.coords.latitude), lng: String(pos.coords.longitude), label: "Using your current delivery location" }),
+      fallback,
+    );
+  }
 
   return (
     <>
@@ -51,7 +66,10 @@ export default function HomePage() {
               className="rounded-lg bg-white px-3 py-2 text-foreground"
               onChange={(e) => {
                 const city = cities.data?.find((c) => c.id === e.target.value);
-                if (city) setCity(city.id, city.name);
+                if (city) {
+                  setCity(city.id, city.name);
+                  setCoords({ lat: city.center_lat, lng: city.center_lng, label: `Delivering around ${city.name}` });
+                }
               }}
             >
               {(cities.data || [{ id: "", name: cityName }]).map((c) => (
@@ -67,11 +85,17 @@ export default function HomePage() {
                 router.push(`/restaurants?q=${encodeURIComponent(q)}`);
               }}
             >
-              <Input className="bg-white text-foreground" placeholder="Search restaurants and dishes" value={q} onChange={(e) => setQ(e.target.value)} />
+              <input className="h-8 w-full rounded-lg border bg-white px-3 text-foreground" placeholder="Search restaurants and dishes" value={q} onChange={(e) => setQ(e.target.value)} />
               <Button type="submit" variant="secondary">
                 Search
               </Button>
             </form>
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-3">
+            <Button type="button" variant="secondary" onClick={detectLocation}>
+              Detect delivery address
+            </Button>
+            {coords.label ? <p className="text-sm text-white/90">{coords.label}</p> : null}
           </div>
         </section>
 

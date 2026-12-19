@@ -33,6 +33,6 @@ type LocState = {
 
 export const useLocationStore = create<LocState>((set) => ({
   cityId: null,
-  cityName: "Bengaluru",
+  cityName: "Ahmedabad",
   setCity: (id, name) => set({ cityId: id, cityName: name }),
 }));

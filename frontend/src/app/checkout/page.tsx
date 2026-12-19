@@ -21,7 +21,8 @@ export default function CheckoutPage() {
   const [addressId, setAddressId] = useState("");
   const [method, setMethod] = useState("cod");
   const [instructions, setInstructions] = useState("");
-  const [newAddr, setNewAddr] = useState({ line1: "", city: "Bengaluru", pincode: "560001", lat: "12.97", lng: "77.59" });
+  const [coupon, setCoupon] = useState("WELCOME50");
+  const [newAddr, setNewAddr] = useState({ line1: "", city: "Ahmedabad", pincode: "380009", lat: "23.0225", lng: "72.5714" });
 
   async function addAddress() {
     const created = await api<Address>("/addresses", {
@@ -86,6 +87,12 @@ export default function CheckoutPage() {
               </Button>
             </div>
             <Input placeholder="Delivery instructions" value={instructions} onChange={(e) => setInstructions(e.target.value)} />
+            <div className="flex gap-2">
+              <Input value={coupon} onChange={(e) => setCoupon(e.target.value)} placeholder="Coupon" />
+              <Button variant="outline" onClick={() => api("/cart/coupon", { method: "POST", body: JSON.stringify({ code: coupon }) }).then(() => cart.refetch()).catch((e) => toast.error(e.message))}>
+                Apply coupon
+              </Button>
+            </div>
           </CardContent>
         </Card>
         <Card>

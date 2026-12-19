@@ -17,13 +17,13 @@ export default function ProfilePage() {
   const payments = useQuery({ queryKey: ["payhist"], queryFn: () => api<{ id: string; amount: string; status: string; method: string }[]>("/payments/history") });
   const coupons = useQuery({ queryKey: ["coupons"], queryFn: () => api<{ code: string; description?: string }[]>("/coupons") });
   const tickets = useQuery({ queryKey: ["tickets"], queryFn: () => api<{ id: string; subject: string; status: string; messages?: { body: string }[] }[]>("/tickets") });
-  const wishlist = useQuery({ queryKey: ["wishlist"], queryFn: () => api<{ restaurants: string[]; food_items: string[] }>("/wishlist") });
+  const wishlist = useQuery({ queryKey: ["wishlist"], queryFn: () => api<{ restaurants: { id: string; name: string }[]; food_items: { id: string; name: string }[] }>("/wishlist") });
   const notifications = useQuery({ queryKey: ["notes"], queryFn: () => api<{ id: string; title: string; body: string }[]>("/notifications") });
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [subject, setSubject] = useState("Order issue");
   const [body, setBody] = useState("");
-  const [addr, setAddr] = useState({ line1: "", city: "Bengaluru", pincode: "560001", lat: "12.97", lng: "77.59" });
+  const [addr, setAddr] = useState({ line1: "", city: "Ahmedabad", pincode: "380009", lat: "23.0225", lng: "72.5714" });
   const [review, setReview] = useState({ order_id: "", rating: "5", comment: "" });
 
   async function createTicket() {
@@ -102,8 +102,8 @@ export default function ProfilePage() {
         <Card>
           <CardContent className="p-4">
             <h2 className="font-medium">Favourites</h2>
-            <p className="text-sm">Restaurants: {wishlist.data?.restaurants.length || 0}</p>
-            <p className="text-sm">Dishes: {wishlist.data?.food_items.length || 0}</p>
+            <p className="text-sm">Restaurants: {wishlist.data?.restaurants.map((r) => r.name).join(", ") || "None yet"}</p>
+            <p className="text-sm">Dishes: {wishlist.data?.food_items.map((f) => f.name).join(", ") || "None yet"}</p>
           </CardContent>
         </Card>
         <Card>

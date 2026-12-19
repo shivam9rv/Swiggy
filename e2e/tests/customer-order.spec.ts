@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 
 test("customer can log in, order, and follow delivery", async ({ page }) => {
   await page.goto("/login");
+  await page.getByLabel("Email").waitFor();
   await page.getByLabel("Email").fill("customer@example.com");
   await page.getByLabel("Password").fill("DemoPass123!");
   await page.getByRole("main").getByRole("button", { name: "Login" }).click();

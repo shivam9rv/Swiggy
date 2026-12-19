@@ -28,8 +28,15 @@ type Order = {
   status: string;
   total_amount: string;
   delivery_instructions?: string | null;
+  special_instructions?: string | null;
   customer_name?: string | null;
-  items: { name: string; quantity: number }[];
+  items: {
+    name: string;
+    quantity: number;
+    variant_name?: string | null;
+    special_instructions?: string | null;
+    customizations?: { addon_name: string }[];
+  }[];
 };
 
 export default function RestaurantDashboard() {
@@ -44,8 +51,11 @@ export default function RestaurantDashboard() {
   const analytics = useQuery({ queryKey: ["ran"], queryFn: () => api<Record<string, unknown>>("/restaurant/analytics") });
   const me = useQuery({
     queryKey: ["rme"],
-    queryFn: () => api<{ name: string; description?: string; phone: string; address_line: string; temporarily_closed: boolean; verification_status: string; opening_time: string; closing_time: string }>("/restaurant/me"),
+    queryFn: () => api<{ name: string; description?: string; phone: string; address_line: string; temporarily_closed: boolean; is_open: boolean; is_accepting_orders?: boolean; verification_status: string; opening_time: string; closing_time: string }>("/restaurant/me"),
+    retry: false,
   });
+  const cities = useQuery({ queryKey: ["cities"], queryFn: () => api<{ id: string; name: string }[]>("/cities") });
+  const [reg, setReg] = useState({ name: "", phone: "", address_line: "", description: "", city_id: "", lat: "23.0225", lng: "72.5714" });
   const docs = useQuery({ queryKey: ["rdocs"], queryFn: () => api<{ id: string; doc_type: string; status: string }[]>("/restaurant/documents") });
   const [item, setItem] = useState({ name: "", price: "199", description: "", discounted_price: "", is_veg: true, allergens: "", image_url: "" });
   const [category, setCategory] = useState("");
@@ -65,6 +75,40 @@ export default function RestaurantDashboard() {
       <main className="p-8">
         <Link href="/login">Login as restaurant</Link>
       </main>
+    );
+  }
+
+  if (me.isError) {
+    return (
+      <DashboardShell title="Restaurant registration" links={[]}>
+        <Card>
+          <CardHeader>
+            <CardTitle>Register your restaurant</CardTitle>
+          </CardHeader>
+          <CardContent className="grid gap-2">
+            <Input placeholder="Restaurant name" value={reg.name} onChange={(e) => setReg({ ...reg, name: e.target.value })} />
+            <Input placeholder="Phone" value={reg.phone} onChange={(e) => setReg({ ...reg, phone: e.target.value })} />
+            <Input placeholder="Address in Ahmedabad" value={reg.address_line} onChange={(e) => setReg({ ...reg, address_line: e.target.value })} />
+            <Input placeholder="Description" value={reg.description} onChange={(e) => setReg({ ...reg, description: e.target.value })} />
+            <select className="rounded-md border px-3 py-2" value={reg.city_id} onChange={(e) => setReg({ ...reg, city_id: e.target.value })}>
+              <option value="">Select city</option>
+              {cities.data?.map((c) => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </select>
+            <Button
+              onClick={() =>
+                api("/restaurant/register", {
+                  method: "POST",
+                  body: JSON.stringify({ ...reg, city_id: reg.city_id || cities.data?.[0]?.id, lat: Number(reg.lat), lng: Number(reg.lng) }),
+                }).then(() => me.refetch())
+              }
+            >
+              Submit for admin approval
+            </Button>
+          </CardContent>
+        </Card>
+      </DashboardShell>
     );
   }
 
@@ -116,7 +160,9 @@ export default function RestaurantDashboard() {
                 <div>
                   <div className="font-medium">{o.order_number}</div>
                   <div className="text-sm capitalize">{o.status.replaceAll("_", " ")} · ₹{o.total_amount}</div>
-                  <div className="text-xs text-muted-foreground">{o.customer_name} · {o.delivery_instructions}</div>
+                  <div className="text-xs text-muted-foreground">{o.customer_name}</div>
+                  {o.delivery_instructions ? <div className="text-xs text-muted-foreground">Delivery instructions: {o.delivery_instructions}</div> : null}
+                  {o.special_instructions ? <div className="text-xs text-muted-foreground">Special instructions: {o.special_instructions}</div> : null}
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {["restaurant_notified", "payment_confirmed", "placed"].includes(o.status) ? (
@@ -133,7 +179,16 @@ export default function RestaurantDashboard() {
                   ) : null}
                 </div>
               </div>
-              <p className="text-xs">{o.items?.map((i) => `${i.quantity}× ${i.name}`).join(", ")}</p>
+              <div className="space-y-1 text-xs">
+                {o.items?.map((i, idx) => (
+                  <p key={`${o.id}-${idx}`}>
+                    {i.quantity}× {i.name}
+                    {i.variant_name ? ` · ${i.variant_name}` : ""}
+                    {i.customizations?.length ? ` · ${i.customizations.map((c) => c.addon_name).join(", ")}` : ""}
+                    {i.special_instructions ? ` · ${i.special_instructions}` : ""}
+                  </p>
+                ))}
+              </div>
             </div>
           ))}
         </CardContent>
@@ -252,6 +307,9 @@ export default function RestaurantDashboard() {
             <Button variant="outline" onClick={() => api("/restaurant/me", { method: "PATCH", body: JSON.stringify({ temporarily_closed: !me.data?.temporarily_closed }) }).then(() => me.refetch())}>
               {me.data?.temporarily_closed ? "Reopen restaurant" : "Temporarily close"}
             </Button>
+            <Button variant="outline" onClick={() => api("/restaurant/me", { method: "PATCH", body: JSON.stringify({ is_accepting_orders: !(me.data?.is_accepting_orders ?? true) }) }).then(() => me.refetch())}>
+              {me.data?.is_accepting_orders === false ? "Resume delivery" : "Pause delivery"}
+            </Button>
           </div>
         </CardContent>
       </Card>
@@ -276,14 +334,16 @@ export default function RestaurantDashboard() {
           </div>
           <div>
             <p className="font-medium">Low performing</p>
-            {((analytics.data?.low_performing as { name: string; qty: number }[]) || []).map((row) => (
-              <p key={row.name}>{row.name} · {row.qty}</p>
-            ))}
+            {((analytics.data?.low_performing as { name: string; qty: number }[]) || []).length
+              ? ((analytics.data?.low_performing as { name: string; qty: number }[]) || []).map((row) => (
+                  <p key={row.name}>{row.name} · {row.qty}</p>
+                ))
+              : <p>No low-performing items yet.</p>}
           </div>
           <div>
             <p className="font-medium">Peak hours</p>
             {((analytics.data?.peak_hours as { hour: number; orders: number }[]) || []).map((row) => (
-              <p key={row.hour}>{row.hour}:00 · {row.orders} orders</p>
+              <p key={row.hour}>{row.hour}:00 · {row.orders} {row.orders === 1 ? "order" : "orders"}</p>
             ))}
           </div>
           <div>

@@ -53,20 +53,27 @@ export default function RestaurantDetailPage() {
   const user = useAuth((s) => s.user);
   const detail = useQuery({ queryKey: ["restaurant", id], queryFn: () => api<Detail>(`/restaurants/${id}`) });
   const [pendingReplace, setPendingReplace] = useState<Food | null>(null);
+  const [choice, setChoice] = useState<Record<string, { quantity: number; variant_id?: string; addon_ids: string[]; note: string }>>({});
+
+  function current(food: Food) {
+    return choice[food.id] || { quantity: 1, variant_id: food.variants[0]?.id, addon_ids: [], note: "" };
+  }
 
   async function add(food: Food, replace = false) {
     if (!user) {
       router.push("/login");
       return;
     }
+    const selected = current(food);
     try {
       await api("/cart/items", {
         method: "POST",
         body: JSON.stringify({
           food_item_id: food.id,
-          quantity: 1,
-          variant_id: food.variants[0]?.id,
-          addon_ids: [],
+          quantity: selected.quantity,
+          variant_id: selected.variant_id,
+          addon_ids: selected.addon_ids,
+          special_instructions: selected.note || null,
           replace_cart: replace,
         }),
       });
@@ -85,6 +92,12 @@ export default function RestaurantDetailPage() {
     if (!user) return router.push("/login");
     await api(`/wishlist?restaurant_id=${id}`, { method: "POST" });
     toast.success("Saved to favourites");
+  }
+
+  async function favouriteDish(foodId: string) {
+    if (!user) return router.push("/login");
+    await api(`/wishlist?food_item_id=${foodId}`, { method: "POST" });
+    toast.success("Dish saved to favourites");
   }
 
   const r = detail.data?.restaurant;
@@ -125,9 +138,9 @@ export default function RestaurantDetailPage() {
           </section>
         ) : null}
 
-        <MenuBlock title="Bestsellers" items={detail.data?.bestsellers} onAdd={add} />
-        <MenuBlock title="Special offers" items={detail.data?.offers} onAdd={add} />
-        <MenuBlock title="Full menu" items={detail.data?.menu} onAdd={add} />
+        <MenuBlock title="Bestsellers" items={detail.data?.bestsellers} onAdd={add} choice={choice} setChoice={setChoice} onFavourite={favouriteDish} />
+        <MenuBlock title="Special offers" items={detail.data?.offers} onAdd={add} choice={choice} setChoice={setChoice} onFavourite={favouriteDish} />
+        <MenuBlock title="Full menu" items={detail.data?.menu} onAdd={add} choice={choice} setChoice={setChoice} onFavourite={favouriteDish} />
 
         <section>
           <h2 className="mb-3 text-2xl font-semibold">Ratings and reviews</h2>
@@ -146,36 +159,107 @@ export default function RestaurantDetailPage() {
   );
 }
 
-function MenuBlock({ title, items, onAdd }: { title: string; items?: Food[]; onAdd: (f: Food) => void }) {
+function MenuBlock({
+  title,
+  items,
+  onAdd,
+  choice,
+  setChoice,
+  onFavourite,
+}: {
+  title: string;
+  items?: Food[];
+  onAdd: (f: Food) => void;
+  choice: Record<string, { quantity: number; variant_id?: string; addon_ids: string[]; note: string }>;
+  setChoice: (value: Record<string, { quantity: number; variant_id?: string; addon_ids: string[]; note: string }>) => void;
+  onFavourite: (id: string) => void;
+}) {
   if (!items?.length) return null;
   return (
     <section className="space-y-3">
       <h2 className="text-2xl font-semibold">{title}</h2>
-      {items.map((food) => (
-        <Card key={food.id}>
-          <CardContent className="flex items-center justify-between gap-4 p-4">
-            <div className="h-20 w-20 shrink-0 rounded-lg bg-cover bg-center" style={{ backgroundImage: `url(${food.images?.[0]?.url || ""})` }} />
-            <div className="flex-1">
-              <div className="flex items-center gap-2">
-                <span className={`h-3 w-3 rounded-sm ${food.is_veg ? "bg-green-600" : "bg-red-600"}`} />
-                <h3 className="font-medium">{food.name}</h3>
-                {!food.is_available ? <Badge variant="secondary">Unavailable</Badge> : null}
+      {items.map((food) => {
+        const selected = choice[food.id] || { quantity: 1, variant_id: food.variants[0]?.id, addon_ids: [], note: "" };
+        return (
+          <Card key={food.id}>
+            <CardContent className="flex flex-col gap-3 p-4 md:flex-row md:items-center md:justify-between">
+              <div className="h-20 w-20 shrink-0 rounded-lg bg-cover bg-center" style={{ backgroundImage: `url(${food.images?.[0]?.url || ""})` }} />
+              <div className="flex-1 space-y-2">
+                <div className="flex items-center gap-2">
+                  <span className={`h-3 w-3 rounded-sm ${food.is_veg ? "bg-green-600" : "bg-red-600"}`} />
+                  <h3 className="font-medium">{food.name}</h3>
+                  {!food.is_available ? <Badge variant="secondary">Unavailable</Badge> : null}
+                </div>
+                <p className="text-sm text-muted-foreground">{food.description}</p>
+                <p className="text-sm">
+                  ₹{food.discounted_price || food.price}
+                  {food.discounted_price ? <span className="ml-2 text-muted-foreground line-through">₹{food.price}</span> : null}
+                </p>
+                {food.allergens ? <p className="text-xs text-muted-foreground">Allergens: {food.allergens}</p> : null}
+                {food.variants.length ? (
+                  <select
+                    className="rounded-md border px-2 py-1 text-xs"
+                    value={selected.variant_id || ""}
+                    onChange={(e) => setChoice({ ...choice, [food.id]: { ...selected, variant_id: e.target.value } })}
+                  >
+                    {food.variants.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.name} {Number(v.price_delta) ? `(+₹${v.price_delta})` : ""}
+                      </option>
+                    ))}
+                  </select>
+                ) : null}
+                {food.addons.length ? (
+                  <div className="flex flex-wrap gap-2 text-xs">
+                    {food.addons.map((addon) => (
+                      <label key={addon.id} className="flex items-center gap-1">
+                        <input
+                          type="checkbox"
+                          checked={selected.addon_ids.includes(addon.id)}
+                          onChange={(e) =>
+                            setChoice({
+                              ...choice,
+                              [food.id]: {
+                                ...selected,
+                                addon_ids: e.target.checked ? [...selected.addon_ids, addon.id] : selected.addon_ids.filter((id) => id !== addon.id),
+                              },
+                            })
+                          }
+                        />
+                        {addon.name} ₹{addon.price}
+                      </label>
+                    ))}
+                  </div>
+                ) : null}
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="text-xs">Qty</label>
+                  <input
+                    className="w-16 rounded-md border px-2 py-1 text-sm"
+                    type="number"
+                    min={1}
+                    value={selected.quantity}
+                    onChange={(e) => setChoice({ ...choice, [food.id]: { ...selected, quantity: Math.max(1, Number(e.target.value) || 1) } })}
+                  />
+                  <input
+                    className="min-w-40 flex-1 rounded-md border px-2 py-1 text-sm"
+                    placeholder="Special instructions"
+                    value={selected.note}
+                    onChange={(e) => setChoice({ ...choice, [food.id]: { ...selected, note: e.target.value } })}
+                  />
+                </div>
               </div>
-              <p className="text-sm text-muted-foreground">{food.description}</p>
-              <p className="text-sm">
-                ₹{food.discounted_price || food.price}
-                {food.discounted_price ? <span className="ml-2 text-muted-foreground line-through">₹{food.price}</span> : null}
-              </p>
-              {food.allergens ? <p className="text-xs text-muted-foreground">Allergens: {food.allergens}</p> : null}
-              {food.variants.length ? <p className="text-xs">Customizations: {food.variants.map((v) => v.name).join(", ")}</p> : null}
-              {food.addons.length ? <p className="text-xs">Add-ons: {food.addons.map((a) => a.name).join(", ")}</p> : null}
-            </div>
-            <Button disabled={!food.is_available} onClick={() => onAdd(food)}>
-              Add
-            </Button>
-          </CardContent>
-        </Card>
-      ))}
+              <div className="flex gap-2">
+                <Button variant="outline" onClick={() => onFavourite(food.id)}>
+                  Favourite
+                </Button>
+                <Button disabled={!food.is_available} onClick={() => onAdd(food)}>
+                  Add
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        );
+      })}
     </section>
   );
 }

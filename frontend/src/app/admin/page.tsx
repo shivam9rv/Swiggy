@@ -14,7 +14,7 @@ import Link from "next/link";
 type Customer = { id: string; full_name: string; email?: string; phone?: string; is_suspended: boolean };
 type Restaurant = { id: string; name: string; verification_status: string; commission_percent?: string; avg_rating: string; is_featured?: boolean };
 type Partner = { id: string; full_name?: string; approval_status: string; is_online: boolean; phone?: string; vehicle_number?: string };
-type Order = { id: string; order_number: string; status: string; payment_status: string; total_amount: string; restaurant_name?: string };
+type Order = { id: string; order_number: string; status: string; payment_status: string; total_amount: string; restaurant_name?: string; delayed?: boolean; address?: { line1: string; city: string } | null; timeline?: { to_status: string; note?: string | null }[] };
 type Ticket = { id: string; subject: string; status: string; messages?: { body: string }[] };
 type Finance = {
   platform_revenue: string;
@@ -44,7 +44,7 @@ export default function AdminDashboard() {
   const [coupon, setCoupon] = useState({ code: "FESTIVE10", discount_type: "percent", discount_value: "10", min_order_value: "199" });
   const [banner, setBanner] = useState({ title: "", image_url: "https://images.unsplash.com/photo-1504674900247-0877df9cc836?w=1200", link_url: "/restaurants" });
   const [referral, setReferral] = useState("Festive referral");
-  const [city, setCity] = useState({ name: "", state: "Karnataka", center_lat: "12.97", center_lng: "77.59", radius_km: "8" });
+  const [city, setCity] = useState({ name: "", state: "Gujarat", center_lat: "23.0225", center_lng: "72.5714", radius_km: "8" });
   const [reply, setReply] = useState<Record<string, string>>({});
   const [settingDraft, setSettingDraft] = useState<Record<string, string>>({});
 
@@ -77,7 +77,7 @@ export default function AdminDashboard() {
   const food = useQuery({ queryKey: ["afood"], queryFn: () => api<{ id: string; name: string; is_featured: boolean; price: string }[]>("/admin/food"), enabled: isAdmin });
 
   const settingKeys = useMemo(
-    () => ["delivery_fee", "platform_fee", "tax_percent", "commission_percent", "delivery_radius_km", "min_order_value", "cancellation_window_minutes", "cod_enabled", "notification_email", "notification_push"],
+    () => ["delivery_fee", "platform_fee", "tax_percent", "commission_percent", "delivery_radius_km", "min_order_value", "cancellation_window_minutes", "cod_enabled", "payment_methods", "notification_email", "notification_push"],
     [],
   );
 
@@ -563,6 +563,16 @@ function OrderAdminRow({ order, isAdmin, onChanged }: { order: Order; isAdmin: b
           Payment {paymentLabel(p.method, p.status)} · ₹{p.amount}
         </p>
       ))}
+      <p className="text-xs text-muted-foreground">
+        Track delivery: {order.status.replaceAll("_", " ")}
+        {order.address ? ` · ${order.address.line1}, ${order.address.city}` : ""}
+        {order.delayed ? " · delayed" : ""}
+      </p>
+      {order.timeline?.length ? (
+        <p className="text-xs text-muted-foreground">
+          Timeline: {order.timeline.map((step) => step.to_status.replaceAll("_", " ")).join(" → ")}
+        </p>
+      ) : null}
     </div>
   );
 }

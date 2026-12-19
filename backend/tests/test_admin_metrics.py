@@ -1,6 +1,13 @@
 from tests.conftest import auth
 
 
+def test_launch_city_is_ahmedabad(client):
+    cities = client.get("/api/v1/cities").json()
+    assert cities
+    assert cities[0]["name"] == "Ahmedabad"
+    assert cities[0]["state"] == "Gujarat"
+
+
 def test_admin_revenue_totals_match(client, admin_token):
     overview = client.get("/api/v1/admin/overview", headers=auth(admin_token)).json()
     finance = client.get("/api/v1/admin/finance", headers=auth(admin_token)).json()

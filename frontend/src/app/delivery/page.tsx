@@ -60,7 +60,7 @@ export default function DeliveryDashboard() {
   }
 
   async function shareLocation() {
-    const fallback = { lat: 12.978, lng: 77.64 };
+    const fallback = { lat: 23.036, lng: 72.561 };
     const send = async (lat: number, lng: number, local: boolean) => {
       await api("/delivery/location", { method: "POST", body: JSON.stringify({ lat, lng }) });
       toast.success(local ? `LOCAL/DEV location shared: ${lat}, ${lng}` : `Location shared: ${lat}, ${lng}`);

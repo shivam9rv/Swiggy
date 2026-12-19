@@ -23,6 +23,7 @@ from app.models import (
     FoodVariant,
     Invoice,
     Order,
+    OrderItem,
     RestaurantDocument,
     RestaurantProfile,
     RestaurantReview,
@@ -306,7 +307,13 @@ def restaurant_orders(status: str | None = None, user: User = Depends(owner_only
     restaurant = get_owned_restaurant(db, user)
     q = (
         db.query(Order)
-        .options(joinedload(Order.items), joinedload(Order.status_history), joinedload(Order.restaurant), joinedload(Order.address), joinedload(Order.customer))
+        .options(
+            joinedload(Order.items).joinedload(OrderItem.customizations),
+            joinedload(Order.status_history),
+            joinedload(Order.restaurant),
+            joinedload(Order.address),
+            joinedload(Order.customer),
+        )
         .filter(Order.restaurant_id == restaurant.id)
         .order_by(Order.created_at.desc())
     )
