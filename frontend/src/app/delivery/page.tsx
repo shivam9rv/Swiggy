@@ -7,7 +7,7 @@ import { DashboardShell } from "@/components/dashboard-shell";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { api, API_URL } from "@/lib/api";
+import { api } from "@/lib/api";
 import { useAuth } from "@/lib/store";
 import Link from "next/link";
 
@@ -263,7 +263,7 @@ export default function DeliveryDashboard() {
               {d.doc_type} · {d.status}
             </p>
           ))}
-          <p className="text-xs text-muted-foreground">Uploads are stored on the API at {API_URL}/uploads.</p>
+          <p className="text-xs text-muted-foreground">Uploads are stored at /uploads.</p>
         </CardContent>
       </Card>
     </DashboardShell>

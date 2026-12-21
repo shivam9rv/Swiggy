@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { CustomerHeader } from "@/components/customer-header";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { API_URL, api, getToken } from "@/lib/api";
+import { api, getToken } from "@/lib/api";
 
 const LIFECYCLE = [
   "placed",
@@ -51,7 +51,8 @@ export default function OrderTrackPage() {
 
   useEffect(() => {
     const token = getToken();
-    const wsUrl = (process.env.NEXT_PUBLIC_WS_URL || API_URL.replace("http", "ws")) + `/ws/orders/${id}?token=${token || ""}`;
+    const wsProto = window.location.protocol === "https:" ? "wss" : "ws";
+    const wsUrl = `${wsProto}://${window.location.host}/ws/orders/${id}?token=${token || ""}`;
     const ws = new WebSocket(wsUrl);
     ws.onmessage = (ev) => {
       try {

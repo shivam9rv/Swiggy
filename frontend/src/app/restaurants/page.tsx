@@ -86,6 +86,10 @@ function RestaurantsInner() {
             <option value="30">Under 30 min</option>
           </select>
         </div>
+        {restaurants.isLoading ? <p className="text-sm text-muted-foreground">Loading restaurants…</p> : null}
+        {restaurants.isError ? (
+          <p className="rounded-lg bg-amber-50 p-3 text-sm">Could not load restaurants. {(restaurants.error as Error).message}</p>
+        ) : null}
         {dishes.data?.length ? (
           <section className="space-y-3">
             <h2 className="text-xl font-semibold">Matching dishes</h2>

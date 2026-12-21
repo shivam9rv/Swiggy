@@ -99,6 +99,11 @@ export default function HomePage() {
           </div>
         </section>
 
+        {home.isLoading ? <p className="text-sm text-muted-foreground">Loading restaurants…</p> : null}
+        {home.isError ? (
+          <p className="rounded-lg bg-amber-50 p-3 text-sm">Could not load restaurants. {(home.error as Error).message}</p>
+        ) : null}
+
         {home.data?.banners?.length ? (
           <section className="grid gap-4 md:grid-cols-2">
             {home.data.banners.map((b) => (

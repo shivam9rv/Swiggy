@@ -1,3 +1,10 @@
+function apiBase(): string {
+  // Browser calls stay on the website origin. Next.js proxies them to the API,
+  // so the preview only needs port 3000.
+  if (typeof window !== "undefined") return "";
+  return process.env.API_INTERNAL_URL || process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
+}
+
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
 export type ApiError = { detail?: unknown };
@@ -30,7 +37,12 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
   }
   const token = getToken();
   if (token) headers.set("Authorization", `Bearer ${token}`);
-  const res = await fetch(`${API_URL}/api/v1${path}`, { ...options, headers });
+  let res: Response;
+  try {
+    res = await fetch(`${apiBase()}/api/v1${path}`, { ...options, headers });
+  } catch {
+    throw new Error("Could not reach the PlateRoute API");
+  }
   if (!res.ok) {
     let detail: unknown = res.statusText;
     try {
@@ -52,7 +64,12 @@ export async function downloadFile(path: string, filename: string) {
   const headers = new Headers();
   const token = getToken();
   if (token) headers.set("Authorization", `Bearer ${token}`);
-  const res = await fetch(`${API_URL}/api/v1${path}`, { headers });
+  let res: Response;
+  try {
+    res = await fetch(`${apiBase()}/api/v1${path}`, { headers });
+  } catch {
+    throw new Error("Could not reach the PlateRoute API");
+  }
   if (!res.ok) throw new Error("Download failed");
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);
