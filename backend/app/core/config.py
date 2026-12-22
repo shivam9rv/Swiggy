@@ -1,4 +1,6 @@
 from functools import lru_cache
+
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -49,6 +51,27 @@ class Settings(BaseSettings):
 
     local_dev_fallback: bool = True
     seed_on_startup: bool = False
+    inline_jobs: bool = False
+
+    @field_validator("database_url", mode="before")
+    @classmethod
+    def normalize_database_url(cls, value: str) -> str:
+        if not isinstance(value, str):
+            return value
+        if value.startswith("postgres://"):
+            value = "postgresql://" + value[len("postgres://") :]
+        if value.startswith("postgresql://") and "+psycopg2" not in value.split("://", 1)[0]:
+            value = "postgresql+psycopg2://" + value[len("postgresql://") :]
+        return value
+
+    @model_validator(mode="after")
+    def reuse_redis_for_celery(self):
+        remote_redis = bool(self.redis_url) and not self.redis_url.startswith("redis://localhost")
+        if remote_redis and self.celery_broker_url.startswith("redis://localhost"):
+            self.celery_broker_url = self.redis_url
+        if remote_redis and self.celery_result_backend.startswith("redis://localhost"):
+            self.celery_result_backend = self.redis_url
+        return self
 
     @property
     def cors_origin_list(self) -> list[str]:

@@ -1,6 +1,15 @@
 import type { NextConfig } from "next";
 
-const backend = process.env.API_INTERNAL_URL || "http://127.0.0.1:8000";
+function backendUrl() {
+  if (process.env.API_INTERNAL_URL) return process.env.API_INTERNAL_URL.replace(/\/$/, "");
+  if (process.env.BACKEND_HOST) {
+    const host = process.env.BACKEND_HOST.replace(/^https?:\/\//, "").replace(/\/$/, "");
+    return `https://${host}`;
+  }
+  return "http://127.0.0.1:8000";
+}
+
+const backend = backendUrl();
 
 const nextConfig: NextConfig = {
   output: "standalone",

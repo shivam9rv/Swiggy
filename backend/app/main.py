@@ -1,4 +1,6 @@
 import os
+import threading
+import time
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -32,11 +34,29 @@ os.makedirs(settings.upload_dir, exist_ok=True)
 app.mount("/uploads", StaticFiles(directory=settings.upload_dir), name="uploads")
 
 
+def _run_inline_jobs() -> None:
+    from app.workers.tasks import mark_delayed_orders
+
+    while True:
+        try:
+            mark_delayed_orders()
+        except Exception as exc:
+            print(f"[inline jobs] delayed-order check failed: {exc}")
+        time.sleep(60)
+
+
 @app.on_event("startup")
 def on_startup():
     Base.metadata.create_all(bind=engine)
     if settings.seed_on_startup:
         seed_if_empty()
+    if settings.inline_jobs:
+        threading.Thread(target=_run_inline_jobs, name="inline-jobs", daemon=True).start()
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok"}
 
 
 @app.get("/")

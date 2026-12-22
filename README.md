@@ -74,6 +74,15 @@ npx playwright install chromium
 npm test
 ```
 
+## Deploy on Render
+
+The repo includes `render.yaml`. In the Render Dashboard, create a Blueprint from `https://github.com/shivam9rv/Swiggy` and apply it. That creates the website, API, Postgres database, and Redis-compatible Key Value instance.
+
+- Website: the `plateroute-web` service URL
+- API docs: the `plateroute-api` service URL plus `/docs`
+
+Render free web services sleep after 15 minutes without traffic, and the first request after that can take about a minute. Free Postgres expires after 30 days.
+
 ## Local development without Compose
 
 Start PostgreSQL and Redis, then:

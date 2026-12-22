@@ -1,0 +1,85 @@
+# PlateRoute on Render.
+# Free web services cannot receive private-network traffic, so the website
+# calls the API on its public Render hostname.
+databases:
+  - name: plateroute-db
+    plan: free
+    region: singapore
+    databaseName: plateroute
+    user: plateroute
+
+services:
+  - type: keyvalue
+    name: plateroute-redis
+    plan: free
+    region: singapore
+    ipAllowList: []
+    maxmemoryPolicy: allkeys-lru
+
+  - type: web
+    name: plateroute-api
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DATABASE_URL
+        fromDatabase:
+          name: plateroute-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: plateroute-redis
+          property: connectionString
+      - key: CELERY_BROKER_URL
+        fromService:
+          type: keyvalue
+          name: plateroute-redis
+          property: connectionString
+      - key: CELERY_RESULT_BACKEND
+        fromService:
+          type: keyvalue
+          name: plateroute-redis
+          property: connectionString
+      - key: SEED_ON_STARTUP
+        value: "true"
+      - key: LOCAL_DEV_FALLBACK
+        value: "true"
+      - key: INLINE_JOBS
+        value: "true"
+      - key: CORS_ORIGINS
+        fromService:
+          type: web
+          name: plateroute-web
+          envVarKey: RENDER_EXTERNAL_URL
+      - key: FRONTEND_URL
+        fromService:
+          type: web
+          name: plateroute-web
+          envVarKey: RENDER_EXTERNAL_URL
+
+  - type: web
+    name: plateroute-web
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./frontend/Dockerfile
+    dockerContext: ./frontend
+    healthCheckPath: /
+    autoDeploy: true
+    envVars:
+      - key: BACKEND_HOST
+        fromService:
+          type: web
+          name: plateroute-api
+          envVarKey: RENDER_EXTERNAL_HOSTNAME
+      - key: NEXT_TELEMETRY_DISABLED
+        value: "1"

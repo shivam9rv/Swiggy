@@ -2,7 +2,12 @@ function apiBase(): string {
   // Browser calls stay on the website origin. Next.js proxies them to the API,
   // so the preview only needs port 3000.
   if (typeof window !== "undefined") return "";
-  return process.env.API_INTERNAL_URL || process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
+  if (process.env.API_INTERNAL_URL) return process.env.API_INTERNAL_URL;
+  if (process.env.BACKEND_HOST) {
+    const host = process.env.BACKEND_HOST.replace(/^https?:\/\//, "").replace(/\/$/, "");
+    return `https://${host}`;
+  }
+  return process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
 }
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
