@@ -21,6 +21,7 @@ docker compose up --build
 - Restaurant dashboard: http://localhost:3000/restaurant
 - Delivery dashboard: http://localhost:3000/delivery
 - Admin dashboard: http://localhost:3000/admin
+- Customer mobile app: see [mobile/README.md](mobile/README.md)
 
 ## Demo accounts
 
@@ -100,3 +101,14 @@ cd frontend
 npm install
 npm run dev
 ```
+
+Customer mobile app (Expo). Point it at the same API with `EXPO_PUBLIC_API_URL`, matching the website's `NEXT_PUBLIC_API_URL`:
+
+```bash
+cd mobile
+cp .env.example .env
+npm install
+npx expo start
+```
+
+Use `http://10.0.2.2:8000` on the Android emulator and your LAN IP on a physical phone. Details are in `mobile/README.md`.
