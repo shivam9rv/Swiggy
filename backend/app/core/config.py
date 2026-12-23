@@ -13,7 +13,7 @@ class Settings(BaseSettings):
     access_token_expire_minutes: int = 60 * 12
     refresh_token_expire_days: int = 14
     api_prefix: str = "/api/v1"
-    cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
+    cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000,http://localhost:8081,http://127.0.0.1:8081"
 
     database_url: str = "postgresql+psycopg2://foodapp:foodapp@localhost:5432/foodapp"
     redis_url: str = "redis://localhost:6379/0"
