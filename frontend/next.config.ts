@@ -15,11 +15,9 @@ const nextConfig: NextConfig = {
   output: "standalone",
   images: { remotePatterns: [{ protocol: "https", hostname: "images.unsplash.com" }] },
   async rewrites() {
-    return [
-      { source: "/api/v1/:path*", destination: `${backend}/api/v1/:path*` },
-      { source: "/uploads/:path*", destination: `${backend}/uploads/:path*` },
-      { source: "/ws/:path*", destination: `${backend}/ws/:path*` },
-    ];
+    // HTTP API and upload traffic is proxied by route handlers so BACKEND_HOST
+    // is read at runtime. next.config rewrites are frozen at build time.
+    return [{ source: "/ws/:path*", destination: `${backend}/ws/:path*` }];
   },
 };
 

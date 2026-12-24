@@ -23,6 +23,8 @@ frontend/.env.local
 
 # Uploads and local data
 uploads/
+!frontend/src/app/uploads/
+!frontend/src/app/uploads/**
 *.log
 .DS_Store
 
